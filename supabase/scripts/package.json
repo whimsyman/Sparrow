@@ -1,0 +1,11 @@
+{
+  "name": "sparrow-bootstrap",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bootstrap": "node bootstrap.ts"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.119.2"
+  }
+}

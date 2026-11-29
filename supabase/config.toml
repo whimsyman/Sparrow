@@ -1,0 +1,39 @@
+# Supabase CLI config. Applies to the local stack (`npx supabase start`).
+# The hosted project's auth settings are set in the dashboard — see README.md.
+project_id = "sparrow"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 17
+
+[auth]
+enabled = true
+site_url = "http://localhost:5173/Sparrow/"
+additional_redirect_urls = ["https://whimsyman.github.io/Sparrow/"]
+jwt_expiry = 3600
+# No public enlistment. Operatives are provisioned by an Archon.
+enable_signup = false
+
+[auth.email]
+enable_signup = false
+enable_confirmations = false
+
+[auth.mfa]
+max_enrolled_factors = 10
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[functions.provision-operative]
+verify_jwt = true
+
+[functions.revoke-operative]
+verify_jwt = true
