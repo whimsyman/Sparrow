@@ -17,7 +17,7 @@ function spaFallback(): Plugin {
 }
 
 export default defineConfig({
-  base: '/Sparrow/',
+  base: '/',
   plugins: [react(), tailwindcss(), spaFallback()],
   build: { chunkSizeWarningLimit: 700 },
   server: { port: 5173, strictPort: true },

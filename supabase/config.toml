@@ -15,8 +15,8 @@ major_version = 17
 
 [auth]
 enabled = true
-site_url = "http://localhost:5173/Sparrow/"
-additional_redirect_urls = ["https://whimsyman.github.io/Sparrow/"]
+site_url = "http://localhost:5173/"
+additional_redirect_urls = ["https://sparrow.justloofy.dev/"]
 jwt_expiry = 3600
 # No public enlistment. Operatives are provisioned by an Archon.
 enable_signup = false
