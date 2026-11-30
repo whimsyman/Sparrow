@@ -23,3 +23,7 @@ Thumbs.db
 # large release binaries go to GitHub Releases, not git
 Downloads/*
 !Downloads/README.md
+
+# local database exports — never commit
+supabase/scripts/backup*.json
+*.json.gz.gpg

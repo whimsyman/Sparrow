@@ -59,3 +59,36 @@ The access codes are printed once and saved to `supabase/scripts/access-codes.lo
 
 - **anon key** → goes in the site (`SparrowSite/.env.local` and the GitHub Actions variables). It is safe to publish because RLS guards everything.
 - **service_role key** → only in `supabase/scripts/.env` on your machine. Never commit it, and never put it in the site.
+
+## Backups
+
+`.github/workflows/maintenance.yml` runs every Monday (and on demand from the Actions tab). It exports the whole database with `scripts/backup.ts`, then compresses and encrypts the export with `BACKUP_PASSPHRASE`. The result is kept as a workflow artifact for 90 days. The export also counts as activity, so the free-tier project is never paused for being idle.
+
+The repository is public, so **only the encrypted file is uploaded**. Without the passphrase it is useless. Keep the passphrase in your password manager: if you lose it, every backup is lost with it.
+
+**One-time setup** (GitHub → Settings → Secrets and variables → Actions → *Secrets*):
+
+- `SUPABASE_SERVICE_ROLE_KEY`: the service_role key.
+- `BACKUP_PASSPHRASE`: a long random passphrase (20 characters or more).
+
+**Run one now:** Actions → Weekly maintenance → Run workflow.
+
+**Restore:**
+
+```bash
+gh run download --name sparrow-backup-YYYY-MM-DD
+```
+```bash
+gpg --decrypt sparrow-backup-YYYY-MM-DD.json.gz.gpg | gunzip > supabase/scripts/backup.json
+```
+```bash
+cd supabase/scripts && node restore.ts backup.json
+```
+That is a dry run. Add `--apply` to write. Restore works into the same project or into a fresh one that has the migrations applied. Two things are not in any backup, because Supabase never exports them: access codes and cipher enrollments. Operatives that have to be re-created get new codes, written to `access-codes.local.txt`, and they enroll a new cipher at their first sign-in. When the restore finishes, it prints one SQL line to run in the SQL editor.
+
+**Make a local backup any time:**
+
+```bash
+cd supabase/scripts && node backup.ts backup.json
+```
+`backup.json` holds everything unencrypted. Never commit it (it is gitignored), and delete it when you're done.

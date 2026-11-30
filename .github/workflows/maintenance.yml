@@ -1,0 +1,79 @@
+name: Weekly maintenance
+
+# Every Monday: export the whole database (which also counts as activity, so the
+# free-tier project is never paused for inactivity), compress it, encrypt it with
+# BACKUP_PASSPHRASE, and keep it as a workflow artifact for 90 days.
+#
+# This repository is public, so artifacts are downloadable by anyone signed in to
+# GitHub. Only the encrypted file is ever uploaded; without the passphrase it is noise.
+#
+# Needs two repository secrets (Settings → Secrets and variables → Actions → Secrets):
+#   SUPABASE_SERVICE_ROLE_KEY   service_role key of the Supabase project
+#   BACKUP_PASSPHRASE           long random passphrase; keep a copy in your password manager
+# and the existing variable VITE_SUPABASE_URL.
+#
+# Restore: download the artifact, then see supabase/README.md ("Backups").
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maintenance
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: supabase/scripts
+    env:
+      SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Check configuration
+        run: |
+          missing=0
+          [ -n "$SUPABASE_URL" ] || { echo "::error::Repository variable VITE_SUPABASE_URL is not set"; missing=1; }
+          [ -n "$SUPABASE_SERVICE_ROLE_KEY" ] || { echo "::error::Secret SUPABASE_SERVICE_ROLE_KEY is not set"; missing=1; }
+          [ ${#BACKUP_PASSPHRASE} -ge 20 ] || { echo "::error::Secret BACKUP_PASSPHRASE is missing or shorter than 20 characters"; missing=1; }
+          exit $missing
+        working-directory: .
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: supabase/scripts/package-lock.json
+      - run: npm ci
+
+      - name: Export database
+        run: node backup.ts "$RUNNER_TEMP/sparrow-backup.json"
+
+      - name: Compress and encrypt
+        id: pack
+        run: |
+          stamp=$(date -u +%Y-%m-%d)
+          out="$RUNNER_TEMP/sparrow-backup-$stamp.json.gz.gpg"
+          gzip -9 "$RUNNER_TEMP/sparrow-backup.json"
+          printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --symmetric --cipher-algo AES256 -o "$out" "$RUNNER_TEMP/sparrow-backup.json.gz"
+          shred -u "$RUNNER_TEMP/sparrow-backup.json.gz"
+          echo "file=$out" >> "$GITHUB_OUTPUT"
+          echo "name=sparrow-backup-$stamp" >> "$GITHUB_OUTPUT"
+          ls -la "$out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pack.outputs.name }}
+          path: ${{ steps.pack.outputs.file }}
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0
