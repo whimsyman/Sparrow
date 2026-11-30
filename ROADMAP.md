@@ -18,9 +18,11 @@ Goal: make the site feel like a real, classified government system, with a worki
 - Orders through `issue_order`: burn notice (marks the operative COMPROMISED), reassignment (changes the handler and notifies both), commendation, and cable. Available from the Command page's "Issue order" tab and the terminal's `order`.
 - Refused terminal commands are written to the audit log (`ACCESS_DENIED`).
 
-## Phase 3: Thousands of documents
-- A generator that writes thousands of in-world ARCHON documents (1947 to now), cross-referenced to the existing operatives, subjects and directives.
-- A separate, clearly labeled **public reading room** of real U.S. government releases (*Foreign Relations of the United States*, which is public domain). It never mixes with the fiction.
+## Phase 3: Thousands of documents (done)
+- `SparrowSite/src/data/generator.ts` writes in-world ARCHON records deterministically (seed 1947), cross-referenced and fitted to each era. The live archive has 4,000 of them.
+- The **public reading room** holds 3,039 real records from 8 FRUS volumes (U.S. State Department, public domain): Intelligence Establishment 1945–50, Intelligence Community 1950–55, Iran 1951–54, Guatemala 1952–54, Cuba 1961–62, 1964–68 v33, 1969–76 v02, and Chile 1969–73. They are kept separate from the fiction and link back to history.state.gov.
+- `supabase/scripts/frus_extract.py` turns the volumes into JSONL. `load-documents.ts --generated N | --frus file.jsonl` loads them; it upserts on control number, so it is safe to re-run.
+- More volumes: download the XML from github.com/HistoryAtState/frus, add an entry to `VOLUMES` in the extractor, re-extract, and load.
 
 ## Phase 4: Polish
 - Live updates through Supabase Realtime instead of polling.
