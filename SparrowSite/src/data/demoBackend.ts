@@ -99,6 +99,29 @@ let archive: ArchiveDocument[] = SEED_DOCUMENTS.map((d) => ({
 }))
 const revisions = new Map<string, Revision[]>()
 
+/** Generated archive and the public-record sample load on first use (kept out of the main bundle). */
+let bulk: Promise<void> | null = null
+function ensureBulk(): Promise<void> {
+  bulk ??= (async () => {
+    const [{ generateArchive }, sample] = await Promise.all([import('./generator'), import('./publicSample.json')])
+    const base = { tags: [] as string[], source: null, about_designation: null, edited_by: 'SYSTEM', revision: 1 }
+    for (const d of generateArchive(4000, 1947))
+      archive.push({ ...base, ...d, id: `gen-${d.control_no}`, collection: 'ARCHON', updated_at: d.created_at })
+    for (const d of sample.default as { control_no: string; title: string; body: string; created_at: string; region: string; tags: string[]; source: string }[])
+      archive.push({
+        ...base,
+        ...d,
+        id: `pub-${d.control_no}`,
+        created_at: new Date(d.created_at).toISOString(),
+        updated_at: new Date(d.created_at).toISOString(),
+        min_tier: 'sparrow',
+        doc_type: 'PUBLIC_RECORD',
+        collection: 'PUBLIC_RECORD',
+      })
+  })()
+  return bulk
+}
+
 function controlNo(prefix: string, at: string) {
   const suffix = Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) => '0123456789ABCDEF'[b & 15]).join('')
   return `${prefix}-${new Date(at).getUTCFullYear()}-${suffix}`
@@ -462,6 +485,7 @@ export const demoApi: DataApi = {
 
   async searchDocuments(q) {
     await wait()
+    await ensureBulk()
     const m = me()
     const terms = (q.query ?? '').toLowerCase().split(/\s+/).filter((t) => t && !/^(and|or|the|a|of)$/.test(t)).map((t) => t.replace(/^-|"/g, ''))
     const collection = q.collection === undefined ? 'ARCHON' : q.collection
@@ -507,6 +531,7 @@ export const demoApi: DataApi = {
 
   async getArchiveDocument(id) {
     await wait()
+    await ensureBulk()
     const m = me()
     const d = archive.find((x) => x.id === id && readable(m, x))
     return d ? redacted(m, d) : null
@@ -514,6 +539,7 @@ export const demoApi: DataApi = {
 
   async getDocumentByControl(controlNo) {
     await wait()
+    await ensureBulk()
     const m = me()
     const d = archive.find((x) => x.control_no === controlNo.toUpperCase() && readable(m, x))
     return d ? redacted(m, d) : null

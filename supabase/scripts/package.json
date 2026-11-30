@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "bootstrap": "node bootstrap.ts"
+    "bootstrap": "node bootstrap.ts",
+    "load:generated": "node load-documents.ts --generated 4000",
+    "load:frus": "node load-documents.ts --frus"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2"

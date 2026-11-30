@@ -35,6 +35,17 @@ export function DocBody({ body }: { body: string }) {
                 />
               )
             }
+            const w = !className && text.match(/^⟦D\|([\s\S]*)⟧$/)
+            if (w) {
+              return (
+                <span
+                  className="inline-block align-baseline bg-ink text-panel font-mono text-[10.5px] leading-[1.5] px-1.5 mx-[1px] uppercase tracking-[0.06em] select-none"
+                  title="Withheld at declassification"
+                >
+                  {w[1]}
+                </span>
+              )
+            }
             const m = !className && text.match(/^⟦R:([a-z]+)\|([\s\S]*)⟧$/)
             if (m) {
               return (

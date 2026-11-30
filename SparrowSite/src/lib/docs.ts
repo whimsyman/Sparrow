@@ -92,14 +92,20 @@ export function plainRedacted(body: string): string {
   return body.replace(SPAN, '$2').replace(/\[\[X\]\]/g, '█████')
 }
 
+/** Withheld-text markers in real declassified records, e.g. [name not declassified]. */
+const WITHHELD = /\[([^[\]\n]{0,80}?not declassified)\]/g
+
 /** For the terminal: visible spans as ⟦text⟧, hidden as blocks. */
 export function terminalRedacted(body: string): string {
-  return body.replace(SPAN, '⟦$2⟧').replace(/\[\[X\]\]/g, '██████████')
+  return body.replace(SPAN, '⟦$2⟧').replace(/\[\[X\]\]/g, '██████████').replace(WITHHELD, '▇▇▇▇▇ [$1]')
 }
 
 /** For markdown rendering: turn markers into code spans the renderer styles. */
 export function markdownRedacted(body: string): string {
-  return body.replace(SPAN, (_m, t: string | undefined, text: string) => `\`⟦R:${t ?? 'archon'}|${text.replace(/`/g, "'")}⟧\``).replace(/\[\[X\]\]/g, '`⟦X⟧`')
+  return body
+    .replace(SPAN, (_m, t: string | undefined, text: string) => `\`⟦R:${t ?? 'archon'}|${text.replace(/`/g, "'")}⟧\``)
+    .replace(/\[\[X\]\]/g, '`⟦X⟧`')
+    .replace(WITHHELD, (_m, label: string) => `\`⟦D|${label}⟧\``)
 }
 
 export function controlPrefix(t: DocType): string {
