@@ -6,12 +6,14 @@ import type {
   AuditEntry,
   Directive,
   DirectiveRow,
+  DocumentHeader,
   Operative,
+  Revision,
   Subject,
   Transmission,
 } from '../lib/types'
 import { TIER_RANK } from '../lib/types'
-import { newArchiveControlNo } from '../lib/designation'
+import { controlPrefix, plainRedacted, redact, stripRedactions } from '../lib/docs'
 import type { AuthBackend, DataApi, Stage } from './api'
 import { SEED_DIRECTIVES, SEED_DOCUMENTS, SEED_OPERATIVES, SEED_SUBJECTS, SEED_TRANSMISSIONS } from './seed'
 
@@ -85,7 +87,30 @@ let archive: ArchiveDocument[] = SEED_DOCUMENTS.map((d) => ({
   body: d.body,
   min_tier: d.min_tier,
   created_at: new Date(d.created).toISOString(),
+  doc_type: d.doc_type,
+  region: d.region,
+  tags: [],
+  collection: 'ARCHON',
+  source: null,
+  about_designation: null,
+  edited_by: 'SYSTEM',
+  revision: 1,
+  updated_at: new Date(d.created).toISOString(),
 }))
+const revisions = new Map<string, Revision[]>()
+
+function controlNo(prefix: string, at: string) {
+  const suffix = Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) => '0123456789ABCDEF'[b & 15]).join('')
+  return `${prefix}-${new Date(at).getUTCFullYear()}-${suffix}`
+}
+
+function readable(m: Operative, d: ArchiveDocument) {
+  return TIER_RANK[m.tier] >= TIER_RANK[d.min_tier]
+}
+
+function redacted(m: Operative, d: ArchiveDocument): ArchiveDocument {
+  return clone({ ...d, body: redact(d.body, m.tier) })
+}
 
 const audit: AuditEntry[] = []
 let auditSeq = 1
@@ -218,8 +243,8 @@ export const demoAuth: AuthBackend = {
     writeSession(null)
     signedOutListeners.forEach((cb) => cb())
   },
-  async record(event) {
-    log(event, 'session', null)
+  async record(event, detail) {
+    log(event, 'session', null, detail ?? null)
   },
   onSignedOut(cb) {
     signedOutListeners.add(cb)
@@ -435,23 +460,83 @@ export const demoApi: DataApi = {
     log('INSERT', 'transmissions', t.id, { to, burn })
   },
 
-  async listArchive() {
+  async searchDocuments(q) {
     await wait()
     const m = me()
-    return clone(archive.filter((d) => TIER_RANK[m.tier] >= TIER_RANK[d.min_tier]).sort((a, b) => a.control_no.localeCompare(b.control_no)))
+    const terms = (q.query ?? '').toLowerCase().split(/\s+/).filter((t) => t && !/^(and|or|the|a|of)$/.test(t)).map((t) => t.replace(/^-|"/g, ''))
+    const collection = q.collection === undefined ? 'ARCHON' : q.collection
+    const matches = archive.filter((d) => {
+      if (!readable(m, d)) return false
+      if (collection && d.collection !== collection) return false
+      if (q.types?.length && !q.types.includes(d.doc_type)) return false
+      if (q.tier && d.min_tier !== q.tier) return false
+      const year = new Date(d.created_at).getUTCFullYear()
+      if (q.yearFrom && year < q.yearFrom) return false
+      if (q.yearTo && year > q.yearTo) return false
+      if (q.region && d.region !== q.region.toUpperCase()) return false
+      const hay = `${d.control_no} ${d.title} ${stripRedactions(d.body)}`.toLowerCase()
+      return terms.every((t) => hay.includes(t))
+    })
+    matches.sort((a, b) => b.created_at.localeCompare(a.created_at))
+    const offset = q.offset ?? 0
+    const rows: DocumentHeader[] = matches.slice(offset, offset + (q.limit ?? 50)).map((d) => {
+      let text = plainRedacted(redact(d.body, m.tier)).replace(/\s+/g, ' ')
+      let snippet = text.slice(0, 220)
+      if (terms.length) {
+        const i = text.toLowerCase().indexOf(terms[0])
+        if (i >= 0) {
+          text = text.slice(Math.max(0, i - 80), i + 140)
+          snippet = text.replace(new RegExp(`(${terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi'), '«$1»')
+        }
+      }
+      return {
+        id: d.id,
+        control_no: d.control_no,
+        title: d.title,
+        doc_type: d.doc_type,
+        region: d.region,
+        min_tier: d.min_tier,
+        created_at: d.created_at,
+        collection: d.collection,
+        revision: d.revision,
+        snippet,
+      }
+    })
+    return { rows, total: matches.length }
   },
 
   async getArchiveDocument(id) {
     await wait()
     const m = me()
-    const d = archive.find((x) => x.id === id && TIER_RANK[m.tier] >= TIER_RANK[x.min_tier])
-    return d ? clone(d) : null
+    const d = archive.find((x) => x.id === id && readable(m, x))
+    return d ? redacted(m, d) : null
+  },
+
+  async getDocumentByControl(controlNo) {
+    await wait()
+    const m = me()
+    const d = archive.find((x) => x.control_no === controlNo.toUpperCase() && readable(m, x))
+    return d ? redacted(m, d) : null
   },
 
   async createArchiveDocument(input) {
     await wait(300)
-    if (me().tier !== 'archon') throw new Error('INSUFFICIENT CLEARANCE')
-    const d: ArchiveDocument = { ...input, id: uid(), control_no: newArchiveControlNo(), created_at: new Date().toISOString() }
+    const m = me()
+    if (m.tier !== 'archon') throw new Error('INSUFFICIENT CLEARANCE')
+    const at = input.created_at ?? new Date().toISOString()
+    const d: ArchiveDocument = {
+      ...input,
+      id: uid(),
+      control_no: controlNo(controlPrefix(input.doc_type), at),
+      created_at: at,
+      tags: [],
+      collection: 'ARCHON',
+      source: null,
+      about_designation: null,
+      edited_by: m.designation,
+      revision: 1,
+      updated_at: new Date().toISOString(),
+    }
     archive.push(d)
     log('INSERT', 'archive_documents', d.id)
     return { id: d.id, control_no: d.control_no }
@@ -459,10 +544,24 @@ export const demoApi: DataApi = {
 
   async updateArchiveDocument(id, patch) {
     await wait(300)
-    if (me().tier !== 'archon') throw new Error('INSUFFICIENT CLEARANCE')
+    const m = me()
+    if (m.tier !== 'archon') throw new Error('INSUFFICIENT CLEARANCE')
     const d = archive.find((x) => x.id === id)
     if (!d) throw new Error('NOT FOUND')
-    Object.assign(d, patch)
+    const list = revisions.get(id) ?? []
+    list.unshift({
+      revision: d.revision,
+      title: d.title,
+      body: d.body,
+      min_tier: d.min_tier,
+      doc_type: d.doc_type,
+      region: d.region,
+      edited_by: d.edited_by,
+      written_at: d.updated_at,
+      superseded_at: new Date().toISOString(),
+    })
+    revisions.set(id, list)
+    Object.assign(d, patch, { revision: d.revision + 1, edited_by: m.designation, updated_at: new Date().toISOString() })
     log('UPDATE', 'archive_documents', d.id)
   },
 
@@ -471,7 +570,75 @@ export const demoApi: DataApi = {
     if (me().tier !== 'archon') throw new Error('INSUFFICIENT CLEARANCE')
     if (!archive.some((x) => x.id === id)) throw new Error('NOT FOUND')
     archive = archive.filter((x) => x.id !== id)
+    revisions.delete(id)
     log('DELETE', 'archive_documents', id)
+  },
+
+  async listRevisions(id) {
+    await wait()
+    if (me().tier !== 'archon') return []
+    return clone(revisions.get(id) ?? [])
+  },
+
+  async issueOrder(input) {
+    await wait(400)
+    const m = me()
+    if (m.tier !== 'archon') throw new Error('INSUFFICIENT CLEARANCE')
+    if (!input.title.trim() || !input.body.trim()) throw new Error('AN ORDER NEEDS A TITLE AND A BODY')
+    const target = input.target ? operatives.find((o) => o.designation === input.target!.toUpperCase()) : undefined
+    if (input.target && !target) throw new Error(`NO SUCH OPERATIVE: ${input.target}`)
+    if (target?.status === 'EXPUNGED') throw new Error(`${target.designation} DOES NOT EXIST`)
+    if (!target && input.kind !== 'CABLE') throw new Error('THIS ORDER NEEDS A TARGET DESIGNATION')
+    const tx = (to: Operative, subject: string, body: string) =>
+      transmissions.push({
+        id: uid(),
+        sender_id: m.id,
+        recipient_id: to.id,
+        sender_designation: m.designation,
+        recipient_designation: to.designation,
+        subject,
+        body,
+        burn_after_read: false,
+        read_at: null,
+        created_at: new Date().toISOString(),
+      })
+    if (input.kind === 'BURN_NOTICE') {
+      if (target!.tier === 'archon') throw new Error('ARCHONS ARE NOT BURNED BY NOTICE')
+      target!.status = 'COMPROMISED'
+      log('UPDATE', 'operatives', target!.id, { status: 'COMPROMISED' })
+    } else if (input.kind === 'REASSIGNMENT') {
+      if (target!.tier !== 'sparrow') throw new Error('ONLY SPARROWS ARE REASSIGNED')
+      const nh = operatives.find((o) => o.designation === (input.new_handler ?? '').toUpperCase())
+      if (!nh || nh.tier !== 'handler' || nh.status !== 'ACTIVE') throw new Error('NEW HANDLER MUST BE AN ACTIVE HANDLER')
+      target!.handler_id = nh.id
+      tx(target!, 'Reassignment', `You now report to ${nh.designation}. ${input.body}`)
+      tx(nh, `Reassignment: ${target!.designation}`, `${target!.designation} now reports to you. ${input.body}`)
+    } else if (input.kind === 'COMMENDATION') {
+      tx(target!, `Commendation: ${input.title}`, input.body)
+    } else if (target) {
+      tx(target, input.title, input.body)
+    }
+    const at = new Date().toISOString()
+    const d: ArchiveDocument = {
+      id: uid(),
+      control_no: controlNo(controlPrefix(input.kind), at),
+      title: input.title,
+      body: input.body,
+      min_tier: input.min_tier,
+      created_at: at,
+      doc_type: input.kind,
+      region: 'GLOBAL',
+      tags: [],
+      collection: 'ARCHON',
+      source: null,
+      about_designation: target?.designation ?? null,
+      edited_by: m.designation,
+      revision: 1,
+      updated_at: at,
+    }
+    archive.push(d)
+    log('INSERT', 'archive_documents', d.id, { order: input.kind })
+    return { id: d.id, control_no: d.control_no }
   },
 
   async listAudit() {

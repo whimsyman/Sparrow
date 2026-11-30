@@ -194,7 +194,7 @@ export const coreCommands: Command[] = [
     group: 'core',
     summary: 'Open a section or record in the main view',
     usage: 'open <section | path>',
-    man: 'Sections: desk, directives, transmissions, archive, registry, command. A path such as /archive/ARC-DOC-0007 or /directives/SPR-DIR-2026-0041 opens that record.',
+    man: 'Sections: desk, directives, transmissions, archive, registry, command. A path such as /archive/ARC-DOC-0007 (or any control number) or /directives/SPR-DIR-2026-0041 opens that record.',
     async run(ctx) {
       const [target] = ctx.args
       if (!target) throw new Error(`usage: ${this.usage}`)
@@ -204,12 +204,11 @@ export const coreCommands: Command[] = [
         ctx.out(`→ ${section}`, 'dim')
         return
       }
-      const path = ctx.fs.resolve(ctx.session.cwd, target)
-      const e = await ctx.fs.stat(path)
+      const e = await ctx.fs.find(ctx.session.cwd, target)
       if (!e) throw new Error(`${target}: No such file or directory`)
       const [top] = e.path.split('/').filter(Boolean)
       let to: string | null = null
-      if (top === 'archive' && e.kind === 'file') to = `/archive/${(await ctx.fs.archive()).find((d) => d.control_no === e.name)?.id}`
+      if ((top === 'archive' || top === 'reading-room') && e.kind === 'file') to = `/archive/${(await ctx.fs.doc(e.name))?.id}`
       if (top === 'directives' && e.kind === 'file') to = `/directives/${(await ctx.fs.directives()).find((d) => d.control_no === e.name)?.id}`
       if (top === 'subjects' && e.kind === 'file') to = `/subjects/${(await ctx.fs.subjects()).find((s) => s.codename === e.name)?.id}`
       if (!to && e.kind === 'dir') to = SECTIONS[e.name] ?? null

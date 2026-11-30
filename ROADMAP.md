@@ -7,14 +7,16 @@ Goal: make the site feel like a real, classified government system, with a worki
 - About 60 commands over a virtual file system (`/archive`, `/directives`, `/subjects`, `/comms`, `/personnel`, `/audit`, `/home`, `/sys`), with pipes, `>` redirects, `;` and `&&`, Tab completion, history, `man` pages and typeahead.
 - Archons can file, edit, reclassify and shred archive documents (`newdoc`, `edit`, `classify`, `rm`).
 - Every command goes through the same `DataApi` the pages use, so the same security rules (RLS) apply.
-- Not done yet: writing access denials to the audit log. That needs a migration to widen `record_access`, so it moves to Phase 2.
+- Access denials are written to the audit log as of Phase 2.
 
-## Phase 2: Document system
-- Create, edit and reclassify documents from the Archive page and from the terminal.
-- Revision history: every save keeps the old version, and you can view or roll back past versions.
-- Inline redaction that depends on the reader's clearance.
-- More kinds of issuance: cables, burn notices, reassignments and commendations, alongside directives.
-- Search in the database (Postgres full-text search with a GIN index), paging, and filters by type, year, classification and region.
+## Phase 2: Document system (done)
+- Migration `20261130000000_documents.sql`. Tests are in `supabase/tests` (`npm test` runs them against PGlite).
+- 15 document types (control numbers prefixed by type, e.g. `CBL-1962-XXXXX`), plus regions and two collections (ARCHON and PUBLIC_RECORD).
+- Redaction: `[[R|archon only]]` and `[[R:handler|handlers and up]]`. The database applies it, and the raw body column can't be selected. Redacted words are never indexed for search.
+- Revision history on every edit. The Archive page has history, view and restore; the terminal has `revisions`, `diff` and `revert`.
+- `search_documents`: full-text search with a GIN index, ranked, with snippets, filters (type, region, year, clearance) and paging.
+- Orders through `issue_order`: burn notice (marks the operative COMPROMISED), reassignment (changes the handler and notifies both), commendation, and cable. Available from the Command page's "Issue order" tab and the terminal's `order`.
+- Refused terminal commands are written to the audit log (`ACCESS_DENIED`).
 
 ## Phase 3: Thousands of documents
 - A generator that writes thousands of in-world ARCHON documents (1947 to now), cross-referenced to the existing operatives, subjects and directives.

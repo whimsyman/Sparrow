@@ -1,7 +1,8 @@
 // Virtual file system over the SPARROW data API. Every read goes through the
 // same DataApi (and therefore the same row-level security) as the pages.
 //
-//   /archive/<CONTROL-NO>        archive documents
+//   /archive/<type>/<CONTROL-NO> archive documents, one folder per document type
+//   /reading-room/<CONTROL-NO>   public records
 //   /directives/<CONTROL-NO>     directives in your compartment
 //   /subjects/<CODENAME>         subject dossiers
 //   /comms/inbox/<TX-ID>         transmissions to you (reading one may burn it)
@@ -13,7 +14,8 @@
 
 import type { ShellHost } from './session'
 import { ShellError } from './errors'
-import type { ArchiveDocument, AuditEntry, DirectiveRow, Operative, Subject, Tier, TransmissionHeader } from '../lib/types'
+import type { ArchiveDocument, AuditEntry, DirectiveRow, DocumentHeader, Operative, Subject, Tier, TransmissionHeader } from '../lib/types'
+import { DOC_TYPES, DOC_TYPE_LABEL, terminalRedacted, type DocType } from '../lib/docs'
 import { TIER_RANK } from '../lib/types'
 import { CAUSE_LABEL, zulu } from '../lib/format'
 import { box, wrap } from './text'
@@ -34,7 +36,8 @@ export interface Entry {
 }
 
 const ROOT: { name: string; tier: Tier; note: string }[] = [
-  { name: 'archive', tier: 'sparrow', note: 'records' },
+  { name: 'archive', tier: 'sparrow', note: 'records, by type' },
+  { name: 'reading-room', tier: 'sparrow', note: 'public records' },
   { name: 'directives', tier: 'sparrow', note: 'operations' },
   { name: 'subjects', tier: 'sparrow', note: 'dossiers' },
   { name: 'comms', tier: 'sparrow', note: 'transmissions' },
@@ -60,7 +63,16 @@ export class Vfs {
   private q<T>(key: string[], fn: () => Promise<T>): Promise<T> {
     return this.host.qc.fetchQuery({ queryKey: key, queryFn: fn, staleTime: 10_000 })
   }
-  archive = () => this.q(['archive'], () => this.host.api.listArchive())
+  /** Up to 500 headers of one type, newest first. */
+  docsOfType = (t: DocType) =>
+    this.q(['archive', 'dir', t], () => this.host.api.searchDocuments({ types: [t], limit: 200 }).then(async (first) => {
+      const rows = [...first.rows]
+      for (let off = 200; off < Math.min(first.total, 500); off += 200)
+        rows.push(...(await this.host.api.searchDocuments({ types: [t], limit: 200, offset: off })).rows)
+      return { rows, total: first.total }
+    }))
+  publicDocs = () => this.q(['archive', 'dir', 'PUBLIC'], () => this.host.api.searchDocuments({ collection: 'PUBLIC_RECORD', limit: 200 }))
+  doc = (controlNo: string) => this.q(['archive', 'doc', controlNo.toUpperCase()], () => this.host.api.getDocumentByControl(controlNo))
   directives = () => this.q(['directives'], () => this.host.api.listDirectives(this.me))
   subjects = () => this.q(['subjects'], () => this.host.api.listSubjects())
   transmissions = () => this.q(['transmissions'], () => this.host.api.listTransmissions())
@@ -109,7 +121,27 @@ export class Vfs {
       return null
     }
     const name = parts[parts.length - 1].toLowerCase()
-    return siblings.find((s) => s.name.toLowerCase() === name) ?? null
+    const hit = siblings.find((s) => s.name.toLowerCase() === name)
+    if (hit) return hit
+    // /archive/<CONTROL-NO> and /archive/<type>/<CONTROL-NO> resolve even past the listing cap.
+    const top = parts[0].toLowerCase()
+    if ((top === 'archive' && parts.length <= 3) || (top === 'reading-room' && parts.length === 2)) {
+      const d = await this.doc(parts[parts.length - 1])
+      if (d) return docEntry((n, extra) => ({ name: n, path: this.docPath(d), kind: 'file', ...extra }), d)
+    }
+    return null
+  }
+
+  /** Resolve a path, falling back to a bare control number (cat CBL-1962-4A7K1 from anywhere). */
+  async find(cwd: string, arg: string): Promise<Entry | null> {
+    const e = await this.stat(this.resolve(cwd, arg))
+    if (e || arg.includes('/') || !/^[A-Z]{2,3}-[\w-]+$/i.test(arg)) return e
+    return this.stat(`/archive/${arg}`)
+  }
+
+  docPath(d: Pick<ArchiveDocument, 'collection' | 'doc_type' | 'control_no'>) {
+    if (d.collection === 'PUBLIC_RECORD') return `/reading-room/${d.control_no}`
+    return `/archive/${DOC_TYPES.find((t) => t.type === d.doc_type)?.dir ?? 'memos'}/${d.control_no}`
   }
 
   async list(path: string): Promise<Entry[]> {
@@ -127,11 +159,16 @@ export class Vfs {
     if (!this.cleared(top.tier)) this.deny(path)
 
     switch (p[0]) {
-      case 'archive':
+      case 'archive': {
+        if (p.length === 1)
+          return DOC_TYPES.filter((d) => d.type !== 'PUBLIC_RECORD').map((d) => at(d.dir, { kind: 'dir', note: d.label }))
+        const dt = DOC_TYPES.find((d) => d.dir === p[1])
+        if (!dt || p.length > 2) break
+        return (await this.docsOfType(dt.type)).rows.map((d) => docEntry(at, d))
+      }
+      case 'reading-room':
         if (p.length > 1) break
-        return (await this.archive()).map((d) =>
-          at(d.control_no, { size: d.body.length, date: d.created_at, tier: d.min_tier, note: d.title }),
-        )
+        return (await this.publicDocs()).rows.map((d) => docEntry(at, d))
       case 'directives':
         if (p.length > 1) break
         return (await this.directives()).map((d) =>
@@ -194,8 +231,9 @@ export class Vfs {
     if (e.kind === 'dir') throw new ShellError(`${path}: Is a directory`)
     const p = this.split(e.path).map((s) => s.toLowerCase())
     switch (p[0]) {
-      case 'archive': {
-        const d = (await this.archive()).find((x) => x.control_no === e.name)
+      case 'archive':
+      case 'reading-room': {
+        const d = await this.doc(e.name)
         if (!d) break
         return formatDocument(d).join('\n')
       }
@@ -279,20 +317,29 @@ export class Vfs {
 // formatting
 // ---------------------------------------------------------------------------
 export function formatDocument(d: ArchiveDocument): string[] {
+  const marking = d.collection === 'PUBLIC_RECORD' ? 'PUBLIC RECORD // UNCLASSIFIED' : `ABOVE TOP SECRET // ARCHON // SPARROW // ${d.min_tier.toUpperCase()}+`
   return [
     ...box([
-      `ABOVE TOP SECRET // ARCHON // SPARROW // RECORDS // ${d.min_tier.toUpperCase()}+`,
+      marking,
       '',
       `CONTROL   ${d.control_no}`,
       `TITLE     ${d.title}`,
+      `TYPE      ${DOC_TYPE_LABEL[d.doc_type].toUpperCase()}${d.region ? `  ·  ${d.region}` : ''}`,
       `DATED     ${zulu(d.created_at, false)}`,
       `ACCESS    ${d.min_tier.toUpperCase()} AND ABOVE`,
+      `REVISION  ${d.revision}${d.edited_by ? `  ·  last edit ${d.edited_by}` : ''}`,
+      ...(d.about_designation ? [`CONCERNS  ${d.about_designation}`] : []),
+      ...(d.source ? [`SOURCE    ${d.source}`] : []),
     ]),
     '',
-    ...wrap(d.body),
+    ...wrap(terminalRedacted(d.body)),
     '',
     `── END OF ${d.control_no} ──`,
   ]
+}
+
+function docEntry(at: (name: string, extra?: Partial<Entry>) => Entry, d: DocumentHeader | ArchiveDocument): Entry {
+  return at(d.control_no, { date: d.created_at, tier: d.min_tier, note: d.title })
 }
 
 export function formatDirective(d: DirectiveRow): string[] {

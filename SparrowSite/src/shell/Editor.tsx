@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Tier } from '../lib/types'
+import { DOC_TYPE_LABEL, REGIONS, WRITABLE_TYPES, type DocType } from '../lib/docs'
 import type { EditRequest, EditResult } from './session'
 
 const TIERS: Tier[] = ['sparrow', 'handler', 'archon']
@@ -9,9 +10,13 @@ export function Editor({ req, onDone }: { req: EditRequest; onDone(r: EditResult
   const [title, setTitle] = useState(req.title ?? '')
   const [tier, setTier] = useState<Tier>(req.tier ?? 'sparrow')
   const [body, setBody] = useState(req.body)
+  const [docType, setDocType] = useState<DocType | undefined>(req.docType)
+  const [region, setRegion] = useState<string | null>(req.region ?? null)
   const area = useRef<HTMLTextAreaElement>(null)
   const isDoc = req.title !== undefined
-  const dirty = body !== req.body || title !== (req.title ?? '') || tier !== (req.tier ?? 'sparrow')
+  const dirty =
+    body !== req.body || title !== (req.title ?? '') || tier !== (req.tier ?? 'sparrow') || docType !== req.docType || region !== (req.region ?? null)
+  const typeOptions = docType && !WRITABLE_TYPES.includes(docType) ? [docType, ...WRITABLE_TYPES] : WRITABLE_TYPES
 
   useEffect(() => {
     area.current?.focus()
@@ -19,7 +24,7 @@ export function Editor({ req, onDone }: { req: EditRequest; onDone(r: EditResult
 
   const save = () => {
     if (req.readOnly) return onDone(null)
-    onDone({ body, ...(isDoc ? { title, tier } : {}) })
+    onDone({ body, ...(isDoc ? { title, tier, docType, region } : {}) })
   }
   const cancel = () => {
     if (dirty && !req.readOnly && !window.confirm('Discard unsaved changes?')) return
@@ -60,6 +65,41 @@ export function Editor({ req, onDone }: { req: EditRequest; onDone(r: EditResult
                 spellCheck={false}
               />
             </label>
+            {docType ? (
+              <label className="flex items-center gap-2">
+                <span className="label !text-phos-dim">Type</span>
+                <select
+                  className="bg-term border border-rule text-phos font-mono text-[12px] uppercase px-2 py-1"
+                  value={docType}
+                  disabled={req.readOnly}
+                  onChange={(e) => setDocType(e.target.value as DocType)}
+                >
+                  {typeOptions.map((t) => (
+                    <option key={t} value={t}>
+                      {DOC_TYPE_LABEL[t]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            {docType ? (
+              <label className="flex items-center gap-2">
+                <span className="label !text-phos-dim">Region</span>
+                <select
+                  className="bg-term border border-rule text-phos font-mono text-[12px] uppercase px-2 py-1"
+                  value={region ?? ''}
+                  disabled={req.readOnly}
+                  onChange={(e) => setRegion(e.target.value || null)}
+                >
+                  <option value="">—</option>
+                  {REGIONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             <label className="flex items-center gap-2">
               <span className="label !text-phos-dim">Readable by</span>
               <select
@@ -97,6 +137,11 @@ export function Editor({ req, onDone }: { req: EditRequest; onDone(r: EditResult
           <button type="button" onClick={cancel} className="hover:text-phos">
             <span className="bg-phos-dim text-term px-1">Esc</span> {req.readOnly ? 'Close' : 'Cancel'}
           </button>
+          {isDoc && !req.readOnly ? (
+            <span className="hidden md:inline">
+              Redact: <span className="text-phos">[[R|archon only]]</span> · <span className="text-phos">[[R:handler|handlers+]]</span>
+            </span>
+          ) : null}
           <span className="ml-auto">
             {lines} lines · {words} words · markdown
           </span>

@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { DocumentQuery } from '../lib/types'
 import { useOperative } from '../auth/AuthProvider'
 import { api } from './backend'
 
@@ -29,8 +30,12 @@ export function useContacts() {
   return useQuery({ queryKey: ['contacts'], queryFn: () => api.contacts() })
 }
 
-export function useArchive() {
-  return useQuery({ queryKey: ['archive'], queryFn: () => api.listArchive() })
+export function useDocumentSearch(q: DocumentQuery) {
+  return useQuery({ queryKey: ['archive', 'search', q], queryFn: () => api.searchDocuments(q), placeholderData: keepPreviousData })
+}
+
+export function useRevisions(id: string, enabled: boolean) {
+  return useQuery({ queryKey: ['archive', 'revisions', id], queryFn: () => api.listRevisions(id), enabled })
 }
 
 export function useArchiveDocument(id: string) {

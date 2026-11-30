@@ -181,6 +181,10 @@
   .prose-doc blockquote { border-left: 2px solid var(--color-seal); padding-left: 1em; color: var(--color-ink-2); font-style: italic; }
   .prose-doc strong { color: #f0ede6; font-weight: 600; }
   .prose-doc hr { border: 0; border-top: 1px solid var(--color-rule); margin: 1.6em 0; }
+  .prose-doc ol { list-style: decimal; padding-left: 1.6em; margin: 0.8em 0; }
+  .prose-doc table { border-collapse: collapse; margin: 1em 0; font-size: 13px; }
+  .prose-doc th, .prose-doc td { border: 1px solid var(--color-rule); padding: 0.35em 0.7em; text-align: left; }
+  .prose-doc th { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-ink-3); background: var(--color-panel-2); }
 }
 
 @keyframes slow-reveal {

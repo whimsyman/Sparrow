@@ -3,6 +3,7 @@
 // References between records use designations / codenames, not ids.
 // (Kept free of runtime imports so Node can load it directly with type stripping.)
 
+import type { DocType } from '../lib/docs'
 import type { DirectiveStatus, OfficialCause, OperativeStatus, Priority, Tier } from '../lib/types'
 
 export interface SeedOperative {
@@ -52,6 +53,9 @@ export interface SeedDocument {
   title: string
   min_tier: Tier
   created: string
+  doc_type: DocType
+  region: string
+  /** Redaction markup: [[R|archon only]], [[R:handler|handlers and up]]. */
   body: string
 }
 
@@ -185,6 +189,8 @@ export const SEED_TRANSMISSIONS: SeedTransmission[] = [
 export const SEED_DOCUMENTS: SeedDocument[] = [
   {
     control_no: 'ARC-DOC-0001',
+    doc_type: 'CHARTER',
+    region: 'GLOBAL',
     title: 'SPARROW — Program Charter',
     min_tier: 'sparrow',
     created: '1947-10-01',
@@ -218,6 +224,8 @@ None. If you can tell it was SPARROW, it wasn't SPARROW.`,
   },
   {
     control_no: 'ARC-DOC-0007',
+    doc_type: 'STANDING_ORDER',
+    region: 'GLOBAL',
     title: 'Standing Order 4 — Official Cause',
     min_tier: 'sparrow',
     created: '1953-01-15',
@@ -240,6 +248,8 @@ No directive may be concluded without an **official cause** filed against it. Th
   },
   {
     control_no: 'ARC-DOC-0012',
+    doc_type: 'PROCEDURE',
+    region: 'GLOBAL',
     title: 'Terminal Conduct',
     min_tier: 'sparrow',
     created: '2004-05-01',
@@ -251,6 +261,8 @@ No directive may be concluded without an **official cause** filed against it. Th
   },
   {
     control_no: 'ARC-DOC-1947-0003',
+    doc_type: 'MINUTES',
+    region: 'GLOBAL',
     title: 'Founding Minute — On the Retirement of Open Force',
     min_tier: 'handler',
     created: '1947-03-11',
@@ -266,6 +278,8 @@ It is resolved that the instrument be called SPARROW, because no one notices a s
   },
   {
     control_no: 'ARC-DOC-0019',
+    doc_type: 'PROCEDURE',
+    region: 'GLOBAL',
     title: 'Recruitment Protocol — The Already Dead',
     min_tier: 'handler',
     created: '1961-08-04',
@@ -285,6 +299,8 @@ Contact is made only after the funeral. The candidate is shown the grave. Refusa
   },
   {
     control_no: 'ARC-DOC-0031',
+    doc_type: 'PROCEDURE',
+    region: 'GLOBAL',
     title: 'Expungement Procedure',
     min_tier: 'archon',
     created: '1972-02-29',
@@ -294,5 +310,126 @@ Contact is made only after the funeral. The candidate is shown the grave. Refusa
 2. All rosters show the designation struck through. Personal fields are destroyed for every reader below Archon.
 3. The designation is never reissued.
 4. If the operative is still living, a directive is opened against them under ROUTINE precedence and assigned to a Sparrow from a different compartment.`,
+  },
+  {
+    control_no: 'CBL-1962-4A7K1',
+    doc_type: 'CABLE',
+    region: 'WESTERN EUROPE',
+    title: 'Cable — Lisbon station, courier delay',
+    min_tier: 'handler',
+    created: '1962-10-24',
+    body: `FROM: LISBON STATION
+TO: COUNCIL SECRETARIAT
+PRECEDENCE: IMMEDIATE
+
+1. Courier for package NIGHTJAR delayed by harbour closure. New arrival estimated seventy-two hours.
+
+2. Safehouse at [[R:handler|Rua das Flores 31, third floor]] remains clean. Do not use the river entrance; it is watched by [[R|a customs officer on the Council payroll who does not know he is]].
+
+3. Sparrow assigned is aware of delay and holding.
+
+END OF CABLE`,
+  },
+  {
+    control_no: 'FLD-1979-B2Q9C',
+    doc_type: 'FIELD_REPORT',
+    region: 'EASTERN EUROPE',
+    title: 'Field report — Subject HERON, final week',
+    min_tier: 'handler',
+    created: '1979-03-18',
+    body: `## Observation
+
+Subject HERON kept the same route for six days: apartment, ministry, café, apartment. Walked alone after 22:00 on four of six nights.
+
+## Approach
+
+Sparrow [[R:handler|S-04]] took a room across the courtyard on day two. Heating in the subject's building is [[R|a coal boiler the Sparrow serviced on day five]].
+
+## Conclusion
+
+Subject found on day seven. Local physician recorded **carbon monoxide poisoning from a faulty boiler**. Building superintendent dismissed. No inquest.
+
+## Assessment
+
+Clean. Standing Order 4 satisfied.`,
+  },
+  {
+    control_no: 'INT-1983-77DD2',
+    doc_type: 'INTERCEPT',
+    region: 'NORTH AMERICA',
+    title: 'Intercept — telephone, journalist to editor',
+    min_tier: 'archon',
+    created: '1983-09-02',
+    body: `**Line:** [[R|newsroom switchboard, extension 14]]
+**Duration:** 4 min 12 s
+
+> A: …the third one this year. Same county coroner, same week of the month.
+> B: Coincidence isn't a story.
+> A: It is if somebody's making it look like one.
+> B: Bring me a name and I'll run it.
+
+## Action
+
+Subject opened as **WREN-83**. Directive deferred: a second accident in that county inside five years would breach Standing Order 4. Subject's editor reassigned the story within the month.`,
+  },
+  {
+    control_no: 'PM-1991-C0F3E',
+    doc_type: 'POST_MORTEM',
+    region: 'MIDDLE EAST',
+    title: 'Post-mortem — what nearly went wrong in Beirut',
+    min_tier: 'handler',
+    created: '1991-06-11',
+    body: `## Summary
+
+A conclusion recorded as **food poisoning** was nearly reopened when a second guest at the same dinner fell ill.
+
+## What happened
+
+The second guest had eaten from the subject's plate. [[R|The agent used was not dose-limited to one portion.]] She recovered in four days.
+
+## Changes
+
+1. Agents are dosed for one person, never for a dish.
+2. Handlers confirm seating plans, not guest lists.
+3. [[R:handler|The physician who signed both reports is now retained.]]`,
+  },
+  {
+    control_no: 'BUD-2004-11A08',
+    doc_type: 'BUDGET',
+    region: 'GLOBAL',
+    title: 'Budget note — fiscal year, operations line',
+    min_tier: 'archon',
+    created: '2004-01-05',
+    body: `There is no SPARROW budget. These are the places the money is not.
+
+| Line | Carried as | Amount |
+|---|---|---|
+| Safehouses | Property maintenance, three holding companies | [[R|4.1 million]] |
+| Travel | Conference attendance, two NGOs | [[R|2.7 million]] |
+| Medical | Retainers, four private clinics | [[R|1.9 million]] |
+| Silence | Settlements, insurance | [[R|unquantified]] |
+
+Reconciled by the Archon for finance. No copy leaves this terminal.`,
+  },
+  {
+    control_no: 'ASM-2026-9KD3M',
+    doc_type: 'ASSESSMENT',
+    region: 'GLOBAL',
+    title: 'Threat assessment — open-source investigators',
+    min_tier: 'sparrow',
+    created: '2026-08-14',
+    body: `## Finding
+
+Amateur investigators now correlate deaths across jurisdictions faster than any state service. They use public obituaries, flight data and photographs posted by strangers.
+
+## Risk
+
+Medium and rising. Standing Order 4's five-year rule is no longer enough when the whole world is one search box.
+
+## Recommendation
+
+- Widen the rule to **ten years and three hundred kilometres**.
+- Prefer causes with no photograph: illness over accident.
+- [[R:handler|Handlers will review every cover narrative against public search before approval.]]`,
   },
 ]

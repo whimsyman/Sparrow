@@ -1,6 +1,10 @@
 import type {
   ArchiveDocument,
   ArchiveDocumentInput,
+  DocumentPage,
+  DocumentQuery,
+  OrderInput,
+  Revision,
   AuditEntry,
   DirectiveRow,
   DirectiveStatus,
@@ -24,7 +28,7 @@ export interface EnrollTicket {
   secret: string
 }
 
-export type AccessEvent = 'SESSION_GRANTED' | 'SESSION_SEALED' | 'TERMINAL_LOCKED' | 'TERMINAL_UNLOCKED' | 'CIPHER_ENROLLED'
+export type AccessEvent = 'SESSION_GRANTED' | 'SESSION_SEALED' | 'TERMINAL_LOCKED' | 'TERMINAL_UNLOCKED' | 'CIPHER_ENROLLED' | 'ACCESS_DENIED'
 
 export interface AuthBackend {
   restore(): Promise<Stage>
@@ -35,7 +39,7 @@ export interface AuthBackend {
   /** Null when the operative no longer has access (e.g. expunged). */
   whoami(): Promise<Operative | null>
   signOut(): Promise<void>
-  record(event: AccessEvent): Promise<void>
+  record(event: AccessEvent, detail?: { command: string }): Promise<void>
   onSignedOut(cb: () => void): () => void
 }
 
@@ -58,12 +62,19 @@ export interface DataApi {
   deleteTransmission(id: string): Promise<void>
   contacts(): Promise<Contact[]>
   sendTransmission(to: string, subject: string, body: string, burn: boolean): Promise<void>
-  listArchive(): Promise<ArchiveDocument[]>
+  /** Full-text search with filters and paging. Hits only documents at the caller's clearance. */
+  searchDocuments(q: DocumentQuery): Promise<DocumentPage>
+  /** Body is redacted for the caller's tier. */
   getArchiveDocument(id: string): Promise<ArchiveDocument | null>
-  /** Archon only. Returns the new record's id and control number. */
+  getDocumentByControl(controlNo: string): Promise<ArchiveDocument | null>
+  /** Archon only. The control number is assigned from the document type. */
   createArchiveDocument(input: ArchiveDocumentInput): Promise<{ id: string; control_no: string }>
   updateArchiveDocument(id: string, patch: Partial<ArchiveDocumentInput>): Promise<void>
   deleteArchiveDocument(id: string): Promise<void>
+  /** Archon only. Earlier versions, newest first. */
+  listRevisions(id: string): Promise<Revision[]>
+  /** Archon only. Files the order and applies its effect. */
+  issueOrder(input: OrderInput): Promise<{ id: string; control_no: string }>
   listAudit(): Promise<AuditEntry[]>
   provisionOperative(input: ProvisionInput): Promise<{ designation: string; access_code: string }>
   revokeOperative(id: string, action: 'expunge' | 'reinstate' | 'reset-code'): Promise<{ access_code?: string }>

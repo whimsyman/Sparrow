@@ -33,8 +33,3 @@ export function tierLabel(tier: string): string {
   return tier === 'archon' ? 'ARCHON' : tier === 'handler' ? 'HANDLER' : 'SPARROW'
 }
 
-/** New archive control number, e.g. ARC-2026-K7Q2 (random suffix, Crockford base32). */
-export function newArchiveControlNo(): string {
-  const suffix = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => CODE_ALPHABET[b & 31]).join('')
-  return `ARC-${new Date().getUTCFullYear()}-${suffix}`
-}

@@ -1,5 +1,7 @@
 // Row shapes mirror supabase/migrations (keep the two in sync).
 
+import type { Collection, DocType, OrderKind } from './docs'
+
 export type Tier = 'archon' | 'handler' | 'sparrow'
 export type OperativeStatus = 'ACTIVE' | 'DORMANT' | 'COMPROMISED' | 'EXPUNGED'
 export type DirectiveStatus = 'ISSUED' | 'ACKNOWLEDGED' | 'IN_PROGRESS' | 'CONCLUDED' | 'ABORTED'
@@ -74,15 +76,83 @@ export interface ArchiveDocument {
   id: string
   control_no: string
   title: string
+  /** Redacted for the reader's tier: hidden spans arrive as [[X]]. */
   body: string
   min_tier: Tier
+  /** In-world date of the document. */
   created_at: string
+  doc_type: DocType
+  region: string | null
+  tags: string[]
+  collection: Collection
+  source: string | null
+  /** Operative an order concerns. */
+  about_designation: string | null
+  edited_by: string | null
+  revision: number
+  updated_at: string
+}
+
+export interface DocumentHeader {
+  id: string
+  control_no: string
+  title: string
+  doc_type: DocType
+  region: string | null
+  min_tier: Tier
+  created_at: string
+  collection: Collection
+  revision: number
+  /** Plain-text excerpt; search hits are wrapped in « ». */
+  snippet: string
+}
+
+export interface DocumentQuery {
+  query?: string
+  types?: DocType[] | null
+  collection?: Collection | null
+  tier?: Tier | null
+  yearFrom?: number | null
+  yearTo?: number | null
+  region?: string | null
+  limit?: number
+  offset?: number
+}
+
+export interface DocumentPage {
+  rows: DocumentHeader[]
+  total: number
 }
 
 export interface ArchiveDocumentInput {
   title: string
   body: string
   min_tier: Tier
+  doc_type: DocType
+  region: string | null
+  /** In-world date; defaults to now. */
+  created_at?: string
+}
+
+export interface Revision {
+  revision: number
+  title: string
+  body: string
+  min_tier: Tier
+  doc_type: DocType
+  region: string | null
+  edited_by: string | null
+  written_at: string | null
+  superseded_at: string
+}
+
+export interface OrderInput {
+  kind: OrderKind
+  target: string | null
+  title: string
+  body: string
+  min_tier: Tier
+  new_handler?: string | null
 }
 
 export interface AuditEntry {

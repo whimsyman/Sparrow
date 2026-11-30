@@ -152,6 +152,8 @@ const subjectIds = new Map<string, string>()
       title: d.title,
       body: d.body,
       min_tier: d.min_tier,
+      doc_type: d.doc_type,
+      region: d.region,
       created_at: new Date(d.created).toISOString(),
     })),
     { onConflict: 'control_no', ignoreDuplicates: true },

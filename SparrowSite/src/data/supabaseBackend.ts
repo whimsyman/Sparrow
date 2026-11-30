@@ -1,6 +1,6 @@
 import { FunctionsHttpError, type SupabaseClient } from '@supabase/supabase-js'
-import { designationToEmail, newArchiveControlNo } from '../lib/designation'
-import type { DirectiveRow, Directive, Operative, TransmissionHeader } from '../lib/types'
+import { designationToEmail } from '../lib/designation'
+import type { ArchiveDocument, DirectiveRow, Directive, DocumentHeader, Operative, Revision, TransmissionHeader } from '../lib/types'
 import type { AuthBackend, DataApi, Stage } from './api'
 
 const TRANSMISSION_HEADER = 'id, sender_id, recipient_id, sender_designation, recipient_designation, subject, burn_after_read, read_at, created_at'
@@ -64,8 +64,8 @@ export function createSupabaseAuth(sb: SupabaseClient): AuthBackend {
       await sb.auth.signOut()
     },
 
-    async record(event) {
-      await sb.rpc('record_access', { p_action: event })
+    async record(event, detail) {
+      await sb.rpc('record_access', { p_action: event, p_detail: detail ?? null })
     },
 
     onSignedOut(cb) {
@@ -196,27 +196,39 @@ export function createSupabaseApi(sb: SupabaseClient): DataApi {
       fail(error)
     },
 
-    async listArchive() {
-      const { data, error } = await sb.from('archive_documents').select('*').order('control_no')
+    async searchDocuments(q) {
+      const { data, error } = await sb.rpc('search_documents', {
+        p_query: q.query?.trim() || null,
+        p_types: q.types?.length ? q.types : null,
+        p_collection: q.collection === undefined ? 'ARCHON' : q.collection,
+        p_tier: q.tier ?? null,
+        p_year_from: q.yearFrom ?? null,
+        p_year_to: q.yearTo ?? null,
+        p_region: q.region ?? null,
+        p_limit: q.limit ?? 50,
+        p_offset: q.offset ?? 0,
+      })
       fail(error)
-      return data
+      const rows = (data ?? []) as (DocumentHeader & { total: number; rank: number })[]
+      return { rows, total: rows.length ? Number(rows[0].total) : 0 }
     },
 
     async getArchiveDocument(id) {
-      const { data, error } = await sb.from('archive_documents').select('*').eq('id', id).maybeSingle()
+      const { data, error } = await sb.rpc('read_document', { p_id: id }).maybeSingle()
       fail(error)
-      return data
+      return (data as ArchiveDocument | null) ?? null
+    },
+
+    async getDocumentByControl(controlNo) {
+      const { data, error } = await sb.rpc('read_document', { p_control: controlNo }).maybeSingle()
+      fail(error)
+      return (data as ArchiveDocument | null) ?? null
     },
 
     async createArchiveDocument(input) {
-      // Control numbers are random, so a rare collision just retries.
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const control_no = newArchiveControlNo()
-        const { data, error } = await sb.from('archive_documents').insert({ ...input, control_no }).select('id, control_no').single()
-        if (!error) return data as { id: string; control_no: string }
-        if (!error.message.includes('duplicate')) fail(error)
-      }
-      throw new Error('CONTROL NUMBER COLLISION — RETRY')
+      const { data, error } = await sb.from('archive_documents').insert(input).select('id, control_no').single()
+      fail(error)
+      return data as { id: string; control_no: string }
     },
 
     async updateArchiveDocument(id, patch) {
@@ -229,6 +241,31 @@ export function createSupabaseApi(sb: SupabaseClient): DataApi {
       const { data, error } = await sb.from('archive_documents').delete().eq('id', id).select('id')
       fail(error)
       if (!data?.length) throw new Error('INSUFFICIENT CLEARANCE')
+    },
+
+    async listRevisions(id) {
+      const { data, error } = await sb
+        .from('document_revisions')
+        .select('revision, title, body, min_tier, doc_type, region, edited_by, written_at, superseded_at')
+        .eq('document_id', id)
+        .order('revision', { ascending: false })
+      fail(error)
+      return data as Revision[]
+    },
+
+    async issueOrder(input) {
+      const { data, error } = await sb
+        .rpc('issue_order', {
+          p_kind: input.kind,
+          p_target: input.target,
+          p_title: input.title,
+          p_body: input.body,
+          p_min_tier: input.min_tier,
+          p_new_handler: input.new_handler ?? null,
+        })
+        .single()
+      fail(error)
+      return data as { id: string; control_no: string }
     },
 
     async listAudit() {

@@ -4,6 +4,7 @@ import type { Entry } from '../vfs'
 import { txName } from '../vfs'
 import { zulu } from '../../lib/format'
 import type { Tier } from '../../lib/types'
+import { cleanSnippet, DOC_TYPES, DOC_TYPE_LABEL, REGIONS, WRITABLE_TYPES, type DocType } from '../../lib/docs'
 import { bytes, glob, pad, scramble } from '../text'
 
 const TIERS: Tier[] = ['sparrow', 'handler', 'archon']
@@ -47,14 +48,31 @@ function mark(e: Entry) {
   return `${e.unread ? '*' : ' '}${e.burn ? '!' : ' '}`
 }
 
-async function resolveArchive(ctx: Ctx, arg: string | undefined) {
+export async function resolveArchive(ctx: Ctx, arg: string | undefined) {
   if (!arg) throw new ShellError('missing document path or control number')
-  const path = arg.includes('/') ? ctx.fs.resolve(ctx.session.cwd, arg) : `/archive/${arg}`
-  const e = await ctx.fs.stat(path)
-  if (!e || !/^\/archive\/[^/]+$/i.test(e.path)) throw new ShellError(`${arg}: not an archive document`)
-  const doc = (await ctx.fs.archive()).find((d) => d.control_no === e.name)
-  if (!doc) throw new ShellError(`${arg}: not found`)
+  const name = arg.split('/').filter(Boolean).pop() ?? arg
+  if (arg.includes('/')) {
+    const e = await ctx.fs.stat(ctx.fs.resolve(ctx.session.cwd, arg))
+    if (!e || e.kind !== 'file' || !/^\/(archive|reading-room)\//i.test(e.path)) throw new ShellError(`${arg}: not an archive document`)
+  }
+  const doc = await ctx.fs.doc(name)
+  if (!doc) throw new ShellError(`${arg}: no such document at your clearance`)
   return doc
+}
+
+export function parseType(raw: string | undefined, fallback: DocType): DocType {
+  if (!raw) return fallback
+  const r = raw.toUpperCase().replace(/-/g, '_')
+  const hit = DOC_TYPES.find((d) => d.type === r || d.dir.toUpperCase().replace(/-/g, '_') === r || d.prefix === r)
+  if (!hit) throw new ShellError(`unknown type ${raw} (one of: ${WRITABLE_TYPES.join(', ').toLowerCase()})`)
+  return hit.type
+}
+
+export function parseRegion(raw: string | undefined): string | null {
+  if (!raw) return null
+  const r = raw.toUpperCase().replace(/[-_]/g, ' ')
+  if (!(REGIONS as readonly string[]).includes(r)) throw new ShellError(`unknown region ${raw} (one of: ${REGIONS.join(', ').toLowerCase()})`)
+  return r
 }
 
 const DOC_TEMPLATE = `## SUMMARY
@@ -173,7 +191,8 @@ export const fileCommands: Command[] = [
       for (const a of ctx.args) {
         let path = ctx.fs.resolve(ctx.session.cwd, a)
         if (/^TX-[0-9A-F]{6}$/i.test(a) && !(await ctx.fs.stat(path))) path = `/comms/inbox/${a}`
-        const e = await ctx.fs.stat(path)
+        const e = (await ctx.fs.stat(path)) ?? (await ctx.fs.find(ctx.session.cwd, a))
+        if (e) path = e.path
         if (e?.burn && NO_IMPLICIT_READ.test(e.path)) {
           ctx.out('!! BURN AFTER READING — this transmission is destroyed the moment it is opened.', 'warn')
           if (!(await ctx.confirm('Open it now?'))) {
@@ -294,6 +313,8 @@ export const fileCommands: Command[] = [
           await walk(ctx, e.path, (x) => {
             if (x.kind === 'file' && !NO_IMPLICIT_READ.test(x.path)) files.push(x)
           })
+          if (files.length > 150)
+            throw new ShellError(`${files.length} files under ${e.path}: too many to read one by one. Use the indexed search instead: search ${pattern}`)
           for (const f of files) {
             if (ctx.cancelled()) return
             try {
@@ -332,41 +353,57 @@ export const fileCommands: Command[] = [
     name: 'search',
     aliases: ['query'],
     group: 'records',
-    summary: 'Search every record you can see',
-    usage: 'search <terms...>',
-    man: 'Searches archive titles and text, subject dossiers and directives for all of the given terms (case-insensitive) and lists each match with a snippet.',
+    summary: 'Indexed search across every record you can see',
+    usage: 'search <terms...> [--type T] [--region R] [--from YYYY] [--to YYYY] [--public] [-n N]',
+    valueFlags: ['type', 'region', 'from', 'to', 'n', 'page'],
+    man: 'Full-text search of the archive index (titles and text, word stems, ranked), plus subject dossiers and directives. Quoted phrases and -exclusions work: search courier "official cause" -lisbon. --public searches the reading room instead. Redacted text is never indexed. -n sets how many results (default 20), --page pages through them.',
     async run(ctx) {
-      const terms = ctx.args.map((t) => t.toLowerCase())
-      if (!terms.length) throw new ShellError('usage: search <terms...>')
-      const hit = (s: string) => terms.every((t) => s.toLowerCase().includes(t))
-      const snippet = (s: string) => {
-        const i = s.toLowerCase().indexOf(terms[0])
-        const start = Math.max(0, i - 30)
-        return (start ? '…' : '') + s.slice(start, start + 90).replace(/\s+/g, ' ') + '…'
-      }
-      const [docs, subs, dirs] = await ctx.task(
+      const query = ctx.args.join(' ')
+      const types = ctx.flag('type') ? [parseType(ctx.flag('type'), 'MEMO')] : null
+      const limit = Math.min(100, Number(ctx.flag('n') ?? 20))
+      const page = Math.max(1, Number(ctx.flag('page') ?? 1))
+      if (!query && !types && !ctx.flag('region') && !ctx.flag('from') && !ctx.flag('to')) throw new ShellError(`usage: ${this.usage}`)
+      const res = await ctx.task(
         'QUERYING ARCHIVE INDEX',
-        Promise.all([ctx.fs.archive(), ctx.fs.subjects(), ctx.fs.directives()]),
+        ctx.api.searchDocuments({
+          query,
+          types,
+          collection: ctx.has('public') ? 'PUBLIC_RECORD' : 'ARCHON',
+          region: parseRegion(ctx.flag('region')),
+          yearFrom: ctx.flag('from') ? Number(ctx.flag('from')) : null,
+          yearTo: ctx.flag('to') ? Number(ctx.flag('to')) : null,
+          limit,
+          offset: (page - 1) * limit,
+        }),
       )
-      let n = 0
-      for (const d of docs)
-        if (hit(`${d.control_no} ${d.title} ${d.body}`)) {
-          n++
-          ctx.out(`/archive/${d.control_no}  ${d.title}`, 'hl')
-          ctx.out(`    ${snippet(d.body)}`, 'dim')
-        }
-      for (const s of subs)
-        if (hit(`${s.codename} ${s.full_name} ${s.occupation} ${s.threat_assessment} ${s.notes}`)) {
-          n++
-          ctx.out(`/subjects/${s.codename}  ${s.full_name}`, 'hl')
-          ctx.out(`    ${snippet(`${s.threat_assessment} ${s.notes}`)}`, 'dim')
-        }
-      for (const d of dirs)
-        if (hit(`${d.control_no} ${d.subject_codename} ${d.status} ${d.priority} ${d.cause_detail ?? ''}`)) {
-          n++
-          ctx.out(`/directives/${d.control_no}  ${d.status} ${d.subject_codename ?? ''}`, 'hl')
-        }
-      ctx.out(`${n} record${n === 1 ? '' : 's'} matched.`, n ? 'ok' : 'dim')
+      for (const d of res.rows) {
+        ctx.out(`${ctx.fs.docPath(d)}  ${d.title}`, 'hl')
+        ctx.out(`    ${DOC_TYPE_LABEL[d.doc_type].toUpperCase()} · ${d.min_tier.toUpperCase()}+ · ${d.created_at.slice(0, 4)}${d.region ? ` · ${d.region}` : ''}`, 'dim')
+        ctx.out(`    ${cleanSnippet(d.snippet).slice(0, 200).replace(/«/g, '[').replace(/»/g, ']')}`, 'dim')
+      }
+      let extra = 0
+      if (query && !ctx.has('public')) {
+        const terms = query.toLowerCase().split(/\s+/).filter((t) => /^[\w-]+$/.test(t))
+        const hit = (s: string) => terms.length > 0 && terms.every((t) => s.toLowerCase().includes(t))
+        const [subs, dirs] = await Promise.all([ctx.fs.subjects(), ctx.fs.directives()])
+        for (const s of subs)
+          if (hit(`${s.codename} ${s.full_name} ${s.occupation} ${s.threat_assessment} ${s.notes}`)) {
+            extra++
+            ctx.out(`/subjects/${s.codename}  ${s.full_name}`, 'hl')
+          }
+        for (const d of dirs)
+          if (hit(`${d.control_no} ${d.subject_codename} ${d.status} ${d.priority} ${d.cause_detail ?? ''}`)) {
+            extra++
+            ctx.out(`/directives/${d.control_no}  ${d.status} ${d.subject_codename ?? ''}`, 'hl')
+          }
+      }
+      const shown = res.rows.length
+      const from = (page - 1) * limit
+      ctx.out(
+        `${res.total} document${res.total === 1 ? '' : 's'}${shown ? ` (showing ${from + 1}–${from + shown})` : ''}${extra ? `, ${extra} other record${extra === 1 ? '' : 's'}` : ''}.` +
+          (from + shown < res.total ? `  More: add --page ${page + 1}` : ''),
+        res.total + extra ? 'ok' : 'dim',
+      )
     },
   },
   {
@@ -378,8 +415,7 @@ export const fileCommands: Command[] = [
     async run(ctx) {
       const [p] = ctx.args
       if (!p) throw new ShellError('usage: decrypt <path>')
-      const path = ctx.fs.resolve(ctx.session.cwd, p)
-      const e = await ctx.fs.stat(path)
+      const e = await ctx.fs.find(ctx.session.cwd, p)
       if (!e) throw new ShellError(`${p}: No such file or directory`)
       if (NO_IMPLICIT_READ.test(e.path)) throw new ShellError('use cat for transmissions')
       const lines = (await ctx.fs.read(e.path)).split('\n')
@@ -400,13 +436,15 @@ export const fileCommands: Command[] = [
     group: 'records',
     summary: 'Edit a document or a file in ~/',
     usage: 'edit <path>',
-    man: 'Opens the editor. Archive documents (/archive/...) can be edited by Archons: title, classification and text. Anyone can edit files in their home directory (~/), which stay in this browser. Ctrl+S saves, Esc cancels.',
+    man: 'Opens the editor. Archive documents (/archive/... or a control number) can be edited by Archons: title, type, region, classification and text; every save keeps the previous version (see revisions, diff, revert). Others get a read-only view. Anyone can edit files in their home directory (~/), which stay in this browser. Ctrl+S saves, Esc cancels. Redaction markup: [[R|text]] hides text from everyone below Archon; [[R:handler|text]] hides it from Sparrows. Hidden text is removed by the database before it is sent, and is never searchable.',
     async run(ctx) {
       const [p] = ctx.args
       if (!p) throw new ShellError('usage: edit <path>')
       const path = ctx.fs.resolve(ctx.session.cwd, p)
-      if (ctx.fs.isHome(path)) {
-        const existing = await ctx.fs.stat(path)
+      const controlLike = !p.includes('/') && /^[A-Z]{2,3}-[\w-]+$/i.test(p)
+      const homeFile = ctx.fs.isHome(path) ? await ctx.fs.stat(path) : null
+      if (ctx.fs.isHome(path) && (homeFile || !controlLike)) {
+        const existing = homeFile
         const body = existing ? await ctx.fs.read(existing.path) : ''
         const res = await ctx.edit({ path: existing?.path ?? path, body })
         if (!res) return ctx.out('Discarded.', 'dim')
@@ -414,14 +452,25 @@ export const fileCommands: Command[] = [
         ctx.out(`Saved ${existing?.path ?? path} (${bytes(res.body.length)}, local only).`, 'ok')
         return
       }
-      if (/^\/archive\/[^/]+$/i.test(path)) {
-        const doc = await resolveArchive(ctx, path)
-        const canWrite = ctx.me.tier === 'archon'
-        const res = await ctx.edit({ path: `/archive/${doc.control_no}`, title: doc.title, tier: doc.min_tier, body: doc.body, readOnly: !canWrite })
-        if (!res || !canWrite) return ctx.out(canWrite ? 'Discarded.' : 'Closed (read-only at your clearance).', 'dim')
-        await ctx.task(`FILING REVISION ${doc.control_no}`, ctx.api.updateArchiveDocument(doc.id, { title: res.title, body: res.body, min_tier: res.tier }))
+      if (/^\/(archive|reading-room)\//i.test(path) || /^[A-Z]{2,3}-[\w-]+$/i.test(p)) {
+        const doc = await resolveArchive(ctx, /^[A-Z]{2,3}-[\w-]+$/i.test(p) ? p : path)
+        const canWrite = ctx.me.tier === 'archon' && doc.collection === 'ARCHON'
+        const res = await ctx.edit({
+          path: ctx.fs.docPath(doc),
+          title: doc.title,
+          tier: doc.min_tier,
+          docType: doc.doc_type,
+          region: doc.region,
+          body: doc.body,
+          readOnly: !canWrite,
+        })
+        if (!res || !canWrite) return ctx.out(canWrite ? 'Discarded.' : 'Closed (read-only).', 'dim')
+        await ctx.task(
+          `FILING REVISION ${doc.revision + 1} OF ${doc.control_no}`,
+          ctx.api.updateArchiveDocument(doc.id, { title: res.title, body: res.body, min_tier: res.tier, doc_type: res.docType, region: res.region ?? null }),
+        )
         ctx.fs.invalidate('archive')
-        ctx.out(`${doc.control_no} amended. Entered in the audit record.`, 'ok')
+        ctx.out(`${doc.control_no} amended (rev ${doc.revision + 1}). The previous text is kept: revisions ${doc.control_no}`, 'ok')
         return
       }
       throw new ShellError(`${p}: Read-only file system (edit /archive/... or ~/...)`)
@@ -432,23 +481,26 @@ export const fileCommands: Command[] = [
     aliases: ['mkdoc', 'file'],
     group: 'records',
     summary: 'File a new archive document',
-    usage: 'newdoc [--tier sparrow|handler|archon] [title...]',
-    valueFlags: ['tier'],
+    usage: 'newdoc [--type memo|cable|field-report|...] [--region R] [--tier T] [title...]',
+    valueFlags: ['tier', 'type', 'region'],
     min: 'archon',
-    man: 'Opens the editor on a new archive document and files it with a fresh control number (ARC-YYYY-XXXX). --tier sets the minimum clearance to read it (default sparrow).',
+    man: 'Opens the editor on a new archive document. The control number comes from the type (CBL-2026-XXXXX for a cable, FLD- for a field report, and so on). --tier sets who can read it (default sparrow). Types: charter, standing-order, procedure, minutes, memo, cable, field-report, intercept, assessment, post-mortem, budget.',
     async run(ctx) {
       const tier = (ctx.flag('tier') ?? 'sparrow').toLowerCase() as Tier
       if (!TIERS.includes(tier)) throw new ShellError('tier must be sparrow, handler or archon')
-      const res = await ctx.edit({ path: '/archive/(new)', title: ctx.args.join(' '), tier, body: DOC_TEMPLATE })
+      const docType = parseType(ctx.flag('type'), 'MEMO')
+      const region = parseRegion(ctx.flag('region')) ?? 'GLOBAL'
+      const res = await ctx.edit({ path: '/archive/(new)', title: ctx.args.join(' '), tier, docType, region, body: DOC_TEMPLATE })
       if (!res) return ctx.out('Discarded. Nothing was filed.', 'dim')
       if (!res.title?.trim()) throw new ShellError('a document needs a title')
-      const { control_no } = await ctx.task(
+      const created = await ctx.task(
         'ASSIGNING CONTROL NUMBER',
-        ctx.api.createArchiveDocument({ title: res.title.trim(), body: res.body, min_tier: res.tier ?? tier }),
+        ctx.api.createArchiveDocument({ title: res.title.trim(), body: res.body, min_tier: res.tier ?? tier, doc_type: res.docType ?? docType, region: res.region ?? region }),
       )
       ctx.fs.invalidate('archive')
-      ctx.out(`Filed /archive/${control_no} at ${(res.tier ?? tier).toUpperCase()}+.`, 'ok')
+      ctx.out(`Filed ${ctx.fs.docPath({ collection: 'ARCHON', doc_type: res.docType ?? docType, control_no: created.control_no })} at ${(res.tier ?? tier).toUpperCase()}+.`, 'ok')
     },
+    complete: () => [],
   },
   {
     name: 'classify',

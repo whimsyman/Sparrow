@@ -6,8 +6,9 @@ import { api } from '../data/backend'
 import { useAction, useAudit, useRegistry, useSubjects } from '../data/queries'
 import { PRIORITIES, zulu } from '../lib/format'
 import type { Priority, Tier } from '../lib/types'
+import { ORDER_KINDS, type OrderKind } from '../lib/docs'
 
-type Tab = 'directive' | 'provision' | 'audit'
+type Tab = 'directive' | 'order' | 'provision' | 'audit'
 
 export function Command() {
   const [tab, setTab] = useState<Tab>('directive')
@@ -22,6 +23,7 @@ export function Command() {
             {(
               [
                 ['directive', 'Issue directive'],
+                ['order', 'Issue order'],
                 ['provision', 'Provision'],
                 ['audit', 'Audit record'],
               ] as [Tab, string][]
@@ -39,7 +41,7 @@ export function Command() {
           </div>
         }
       />
-      {tab === 'directive' ? <IssueDirective /> : tab === 'provision' ? <Provision /> : <Audit />}
+      {tab === 'directive' ? <IssueDirective /> : tab === 'order' ? <IssueOrder /> : tab === 'provision' ? <Provision /> : <Audit />}
     </>
   )
 }
@@ -344,5 +346,158 @@ function Audit() {
         </tbody>
       </table>
     </div>
+  )
+}
+
+const ORDER_TEMPLATES: Record<OrderKind, (target: string) => { title: string; body: string }> = {
+  BURN_NOTICE: (t) => ({
+    title: `Burn notice: ${t || 'S-NN'}`,
+    body: `${t || 'The operative'} is compromised. Effective immediately:\n\n- No handler will acknowledge contact.\n- All safehouses known to ${t || 'the operative'} are abandoned.\n- Open directives are reassigned.\n\nReason: `,
+  }),
+  REASSIGNMENT: (t) => ({ title: `Reassignment: ${t || 'S-NN'}`, body: 'Effective on receipt. Prior compartment is closed; do not contact your former handler.' }),
+  COMMENDATION: (t) => ({ title: `${t || 'Operative'} — conduct beyond requirement`, body: 'Entered on the record of the Council. It will not be spoken of.' }),
+  CABLE: () => ({ title: 'Cable — ', body: 'FROM: COUNCIL SECRETARIAT\nPRECEDENCE: ROUTINE\n\n1. ' }),
+}
+
+function IssueOrder() {
+  const registry = useRegistry()
+  const [kind, setKind] = useState<OrderKind>('BURN_NOTICE')
+  const [target, setTarget] = useState('')
+  const [newHandler, setNewHandler] = useState('')
+  const [tier, setTier] = useState<Tier>('handler')
+  const [title, setTitle] = useState(ORDER_TEMPLATES.BURN_NOTICE('').title)
+  const [body, setBody] = useState(ORDER_TEMPLATES.BURN_NOTICE('').body)
+  const [touched, setTouched] = useState(false)
+  const [filed, setFiled] = useState<{ id: string; control_no: string } | null>(null)
+
+  const issue = useAction(
+    () => api.issueOrder({ kind, target: target || null, title: title.trim(), body: body.trim(), min_tier: tier, new_handler: newHandler || null }),
+    [['archive'], ['registry'], ['transmissions'], ['audit'], ['contacts']],
+  )
+
+  const spec = ORDER_KINDS.find((k) => k.kind === kind)!
+  const all = (registry.data ?? []).filter((o) => o.status !== 'EXPUNGED')
+  const targets = all.filter((o) => (kind === 'BURN_NOTICE' ? o.tier !== 'archon' : kind === 'REASSIGNMENT' ? o.tier === 'sparrow' : true))
+  const handlers = all.filter((o) => o.tier === 'handler' && o.status === 'ACTIVE')
+  const ready = title.trim() && body.trim() && (!spec.needsTarget || target) && (kind !== 'REASSIGNMENT' || newHandler) && !issue.isPending
+
+  const retemplate = (k: OrderKind, t: string) => {
+    if (touched) return
+    const tpl = ORDER_TEMPLATES[k](t)
+    setTitle(tpl.title)
+    setBody(tpl.body)
+  }
+
+  return (
+    <form
+      className="panel p-5 sm:p-6 space-y-5 max-w-[760px]"
+      onSubmit={(e) => {
+        e.preventDefault()
+        const what = `${spec.label.toUpperCase()}${target ? ` against ${target}` : ''}`
+        if (!window.confirm(`Issue ${what}? ${spec.effect}`)) return
+        issue.mutate(undefined, {
+          onSuccess: (res) => {
+            setFiled(res)
+            setTouched(false)
+          },
+        })
+      }}
+    >
+      {issue.error ? <ErrorNotice error={issue.error} /> : null}
+      {filed ? (
+        <div className="border border-closed/50 p-4 font-mono text-[12px] tracking-[0.08em] text-closed">
+          ORDER FILED AS {filed.control_no}.{' '}
+          <Link to={`/archive/${filed.id}`} className="underline underline-offset-4">
+            Open record →
+          </Link>
+        </div>
+      ) : null}
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Order" hint={spec.effect}>
+          <select
+            className="field"
+            value={kind}
+            onChange={(e) => {
+              const k = e.target.value as OrderKind
+              setKind(k)
+              setTarget('')
+              setNewHandler('')
+              retemplate(k, '')
+            }}
+          >
+            {ORDER_KINDS.map((k) => (
+              <option key={k.kind} value={k.kind}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label={spec.needsTarget ? 'Concerning' : 'Transmit to (optional)'}>
+          <select
+            className="field"
+            value={target}
+            onChange={(e) => {
+              setTarget(e.target.value)
+              retemplate(kind, e.target.value)
+            }}
+          >
+            <option value="">{spec.needsTarget ? 'Select…' : 'File only, no transmission'}</option>
+            {targets.map((o) => (
+              <option key={o.id} value={o.designation}>
+                {o.designation} · {o.tier} · {o.status.toLowerCase()}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {kind === 'REASSIGNMENT' ? (
+          <Field label="New handler">
+            <select className="field" value={newHandler} onChange={(e) => setNewHandler(e.target.value)}>
+              <option value="">Select…</option>
+              {handlers.map((o) => (
+                <option key={o.id} value={o.designation}>
+                  {o.designation}
+                  {o.callsign ? ` · ${o.callsign}` : ''}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : null}
+        <Field label="Readable by" hint="Who can find the filed record in the archive.">
+          <select className="field" value={tier} onChange={(e) => setTier(e.target.value as Tier)}>
+            <option value="sparrow">sparrow+</option>
+            <option value="handler">handler+</option>
+            <option value="archon">archon only</option>
+          </select>
+        </Field>
+      </div>
+
+      <Field label="Title">
+        <input
+          className="field font-sans"
+          value={title}
+          onChange={(e) => {
+            setTitle(e.target.value)
+            setTouched(true)
+          }}
+        />
+      </Field>
+      <Field label="Text" hint="Markdown. Redact with [[R|archon only]] or [[R:handler|handlers and up]].">
+        <textarea
+          className="field font-sans min-h-[180px]"
+          value={body}
+          onChange={(e) => {
+            setBody(e.target.value)
+            setTouched(true)
+          }}
+        />
+      </Field>
+
+      <div className="flex justify-end">
+        <button className={`btn ${kind === 'BURN_NOTICE' ? 'btn-danger' : 'btn-primary'}`} disabled={!ready}>
+          {issue.isPending ? 'Filing…' : `Issue ${spec.label.toLowerCase()}`}
+        </button>
+      </div>
+    </form>
   )
 }

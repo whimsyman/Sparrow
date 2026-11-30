@@ -3,6 +3,7 @@
 
 import type { QueryClient } from '@tanstack/react-query'
 import type { AuthBackend, DataApi } from '../data/api'
+import type { DocType } from '../lib/docs'
 import type { Operative, Tier } from '../lib/types'
 import { TIER_RANK } from '../lib/types'
 import { ShellError } from './errors'
@@ -20,9 +21,11 @@ export interface EditRequest {
   /** Shown in the editor title bar. */
   path: string
   body: string
-  /** Archive documents also have a title and a classification. */
+  /** Archive documents also have a title, classification, type and region. */
   title?: string
   tier?: Tier
+  docType?: DocType
+  region?: string | null
   readOnly?: boolean
 }
 
@@ -30,6 +33,8 @@ export interface EditResult {
   body: string
   title?: string
   tier?: Tier
+  docType?: DocType
+  region?: string | null
 }
 
 export interface PromptRequest {
@@ -319,6 +324,7 @@ export class ShellSession {
       }
       if (cmd.min && TIER_RANK[this.host.me.tier] < TIER_RANK[cmd.min]) {
         this.print(`ksh: ${cmd.name}: INSUFFICIENT CLEARANCE (${cmd.min.toUpperCase()} REQUIRED)`, 'err')
+        this.recordDenial(stages[i])
         return false
       }
       const flags = parseFlags(rest, cmd.valueFlags ?? [])
@@ -328,6 +334,7 @@ export class ShellSession {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)
         this.print(`${cmd.name}: ${msg}`, 'err')
+        if (/INSUFFICIENT CLEARANCE|Permission denied/i.test(msg)) this.recordDenial(stages[i])
         return false
       }
       if (this.abort) return false
@@ -342,6 +349,17 @@ export class ShellSession {
       }
     }
     return true
+  }
+
+  private lastDenial = new Map<string, number>()
+  /** Refused commands go to the audit record (at most once a minute per command). */
+  private recordDenial(stage: string) {
+    const command = stage.trim().slice(0, 60)
+    const now = Date.now()
+    if (now - (this.lastDenial.get(command) ?? 0) < 60_000) return
+    this.lastDenial.set(command, now)
+    this.print('Access attempt entered in the audit record.', 'dim')
+    void this.host.auth.record('ACCESS_DENIED', { command }).catch(() => {})
   }
 
   private expand(token: string): string {
