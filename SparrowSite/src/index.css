@@ -19,6 +19,11 @@
   --color-steady: #6f8296;
   --color-closed: #7d8a63;
 
+  /* terminal phosphor */
+  --color-term: #0a0c0b;
+  --color-phos: #b4cfa6;
+  --color-phos-dim: #6b8264;
+
   --radius-none: 0;
 }
 
@@ -187,4 +192,42 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .reveal { animation: none; }
+}
+
+/* ARCHON//SHELL */
+.term-surface {
+  position: relative;
+  background: var(--color-term);
+  color: var(--color-phos);
+}
+.term-surface::after {
+  /* faint scanlines */
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 3px);
+}
+.term-surface .text-phos,
+.term-surface .text-closed {
+  text-shadow: 0 0 6px rgba(160, 210, 150, 0.18);
+}
+.term-input {
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--color-phos);
+  font-family: var(--font-mono);
+  font-size: 16px; /* no zoom on iOS */
+}
+@media (min-width: 640px) {
+  .term-input { font-size: 13px; }
+}
+.term-input:focus-visible { outline: none; }
+@keyframes term-blink { 50% { opacity: 0; } }
+.term-blink { animation: term-blink 1s steps(1) infinite; }
+@keyframes term-drop { from { transform: translateY(-12px); opacity: 0; } to { transform: none; opacity: 1; } }
+.term-drop { animation: term-drop 140ms ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .term-blink, .term-drop { animation: none; }
 }

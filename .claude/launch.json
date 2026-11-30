@@ -4,7 +4,23 @@
     {
       "name": "sparrow-site",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "--prefix", "/mnt/games/Sparrow/SparrowSite"],
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--prefix",
+        "/mnt/games/Sparrow/SparrowSite"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "sparrow-demo",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev:demo",
+        "--prefix",
+        "/mnt/games/Sparrow/SparrowSite"
+      ],
       "port": 5173
     }
   ]

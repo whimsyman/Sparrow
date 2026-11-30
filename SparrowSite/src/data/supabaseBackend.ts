@@ -1,5 +1,5 @@
 import { FunctionsHttpError, type SupabaseClient } from '@supabase/supabase-js'
-import { designationToEmail } from '../lib/designation'
+import { designationToEmail, newArchiveControlNo } from '../lib/designation'
 import type { DirectiveRow, Directive, Operative, TransmissionHeader } from '../lib/types'
 import type { AuthBackend, DataApi, Stage } from './api'
 
@@ -206,6 +206,29 @@ export function createSupabaseApi(sb: SupabaseClient): DataApi {
       const { data, error } = await sb.from('archive_documents').select('*').eq('id', id).maybeSingle()
       fail(error)
       return data
+    },
+
+    async createArchiveDocument(input) {
+      // Control numbers are random, so a rare collision just retries.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const control_no = newArchiveControlNo()
+        const { data, error } = await sb.from('archive_documents').insert({ ...input, control_no }).select('id, control_no').single()
+        if (!error) return data as { id: string; control_no: string }
+        if (!error.message.includes('duplicate')) fail(error)
+      }
+      throw new Error('CONTROL NUMBER COLLISION — RETRY')
+    },
+
+    async updateArchiveDocument(id, patch) {
+      const { data, error } = await sb.from('archive_documents').update(patch).eq('id', id).select('id')
+      fail(error)
+      if (!data?.length) throw new Error('INSUFFICIENT CLEARANCE')
+    },
+
+    async deleteArchiveDocument(id) {
+      const { data, error } = await sb.from('archive_documents').delete().eq('id', id).select('id')
+      fail(error)
+      if (!data?.length) throw new Error('INSUFFICIENT CLEARANCE')
     },
 
     async listAudit() {

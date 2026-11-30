@@ -1,0 +1,23 @@
+import { useLocation } from 'react-router'
+import { useShell, useShellState } from './ShellProvider'
+import { ShellView } from './ShellView'
+
+/** Drop-down console, toggled with ` from any page. */
+export function DropConsole() {
+  const session = useShell()
+  const { dropOpen } = useShellState(session)
+  const { pathname } = useLocation()
+  if (!dropOpen || pathname === '/console') return null
+  return (
+    <div className="fixed left-0 right-0 top-[70px] z-40 h-[60vh] min-h-[280px] flex flex-col border-b-2 border-seal shadow-[0_12px_40px_rgba(0,0,0,0.6)] term-drop">
+      <div className="flex items-center gap-3 px-3 py-1 bg-term border-b border-rule font-mono text-[11px] tracking-[0.14em] uppercase text-phos-dim">
+        <span>ARCHON//SHELL · tty2</span>
+        <span className="ml-auto hidden sm:inline">press ` to close</span>
+        <button className="hover:text-phos" onClick={() => session.setDropOpen(false)} aria-label="Close console">
+          ✕
+        </button>
+      </div>
+      <ShellView session={session} className="flex-1" />
+    </div>
+  )
+}

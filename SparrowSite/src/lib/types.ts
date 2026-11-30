@@ -79,6 +79,12 @@ export interface ArchiveDocument {
   created_at: string
 }
 
+export interface ArchiveDocumentInput {
+  title: string
+  body: string
+  min_tier: Tier
+}
+
 export interface AuditEntry {
   id: number
   actor_designation: string | null

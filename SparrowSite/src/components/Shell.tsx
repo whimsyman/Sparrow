@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router'
-import { Lock, Menu, X } from 'lucide-react'
+import { Lock, Menu, SquareTerminal, X } from 'lucide-react'
 import { useAuth, useOperative } from '../auth/AuthProvider'
 import { LockScreen } from '../auth/LockScreen'
 import { tierLabel } from '../lib/designation'
@@ -8,6 +8,8 @@ import { TIER_RANK, type Tier } from '../lib/types'
 import { demoMode } from '../lib/supabase'
 import { ClassificationBanner } from './chrome/ClassificationBanner'
 import { ZuluClock } from './chrome/ZuluClock'
+import { ShellProvider, useShell } from '../shell/ShellProvider'
+import { DropConsole } from '../shell/DropConsole'
 
 interface NavItem {
   to: string
@@ -23,6 +25,7 @@ const NAV: NavItem[] = [
   { to: '/archive', index: '04', label: 'Archive', min: 'sparrow' },
   { to: '/registry', index: '05', label: 'Registry', min: 'handler' },
   { to: '/command', index: '06', label: 'Command', min: 'archon' },
+  { to: '/console', index: '07', label: 'Console', min: 'sparrow' },
 ]
 
 const CAVEAT: Record<string, string> = {
@@ -33,15 +36,34 @@ const CAVEAT: Record<string, string> = {
   '/archive': 'RECORDS',
   '/registry': 'PERSONNEL',
   '/command': 'COMMAND',
+  '/console': 'SHELL',
 }
 
 export function Shell() {
-  const { locked, seal } = useAuth()
+  const { locked } = useAuth()
+  if (locked) return <LockScreen />
+  return (
+    <ShellProvider>
+      <Layout />
+    </ShellProvider>
+  )
+}
+
+function ConsoleToggle() {
+  const session = useShell()
+  return (
+    <button className="btn !px-3 !py-1.5" onClick={() => session.toggleDrop()} title="Console (press `)">
+      <SquareTerminal size={13} />
+      <span className="hidden sm:inline">Shell</span>
+    </button>
+  )
+}
+
+function Layout() {
+  const { seal } = useAuth()
   const me = useOperative()
   const { pathname } = useLocation()
   const [navOpen, setNavOpen] = useState(false)
-
-  if (locked) return <LockScreen />
 
   const caveat = CAVEAT[`/${pathname.split('/')[1]}`]
   const items = NAV.filter((n) => TIER_RANK[me.tier] >= TIER_RANK[n.min])
@@ -67,6 +89,7 @@ export function Shell() {
                 {me.designation}
                 <span className="hidden sm:inline text-ink-3"> · {tierLabel(me.tier)}</span>
               </span>
+              {pathname === '/console' ? null : <ConsoleToggle />}
               <button className="btn !px-3 !py-1.5" onClick={() => void seal()} title="Sign out and clear this terminal">
                 <Lock size={13} />
                 <span className="hidden sm:inline">Seal</span>
@@ -110,6 +133,8 @@ export function Shell() {
           <Outlet />
         </main>
       </div>
+
+      <DropConsole />
 
       <div className="sticky bottom-0 z-20">
         <ClassificationBanner caveat={caveat} position="bottom" />

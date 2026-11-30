@@ -19,6 +19,8 @@ interface AuthState {
   signIn(designation: string, code: string): Promise<void>
   completeCipher(): Promise<void>
   unlock(cipher: string): Promise<void>
+  /** Lock the terminal now (same as the idle lock). */
+  lock(): void
   seal(): Promise<void>
 }
 
@@ -141,6 +143,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async completeCipher() {
       await grant()
       void auth.record('SESSION_GRANTED')
+    },
+    lock() {
+      setLocked(true)
+      writeLocked(true)
+      void auth.record('TERMINAL_LOCKED')
     },
     async unlock(cipher) {
       await auth.verifyCipher(cipher)

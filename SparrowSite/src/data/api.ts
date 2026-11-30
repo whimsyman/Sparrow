@@ -1,5 +1,6 @@
 import type {
   ArchiveDocument,
+  ArchiveDocumentInput,
   AuditEntry,
   DirectiveRow,
   DirectiveStatus,
@@ -59,6 +60,10 @@ export interface DataApi {
   sendTransmission(to: string, subject: string, body: string, burn: boolean): Promise<void>
   listArchive(): Promise<ArchiveDocument[]>
   getArchiveDocument(id: string): Promise<ArchiveDocument | null>
+  /** Archon only. Returns the new record's id and control number. */
+  createArchiveDocument(input: ArchiveDocumentInput): Promise<{ id: string; control_no: string }>
+  updateArchiveDocument(id: string, patch: Partial<ArchiveDocumentInput>): Promise<void>
+  deleteArchiveDocument(id: string): Promise<void>
   listAudit(): Promise<AuditEntry[]>
   provisionOperative(input: ProvisionInput): Promise<{ designation: string; access_code: string }>
   revokeOperative(id: string, action: 'expunge' | 'reinstate' | 'reset-code'): Promise<{ access_code?: string }>

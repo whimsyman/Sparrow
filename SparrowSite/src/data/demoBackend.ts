@@ -11,6 +11,7 @@ import type {
   Transmission,
 } from '../lib/types'
 import { TIER_RANK } from '../lib/types'
+import { newArchiveControlNo } from '../lib/designation'
 import type { AuthBackend, DataApi, Stage } from './api'
 import { SEED_DIRECTIVES, SEED_DOCUMENTS, SEED_OPERATIVES, SEED_SUBJECTS, SEED_TRANSMISSIONS } from './seed'
 
@@ -77,7 +78,7 @@ let transmissions: Transmission[] = SEED_TRANSMISSIONS.map((t) => ({
   created_at: new Date(now - t.hours_ago * 3_600_000).toISOString(),
 }))
 
-const archive: ArchiveDocument[] = SEED_DOCUMENTS.map((d) => ({
+let archive: ArchiveDocument[] = SEED_DOCUMENTS.map((d) => ({
   id: `doc-${d.control_no}`,
   control_no: d.control_no,
   title: d.title,
@@ -445,6 +446,32 @@ export const demoApi: DataApi = {
     const m = me()
     const d = archive.find((x) => x.id === id && TIER_RANK[m.tier] >= TIER_RANK[x.min_tier])
     return d ? clone(d) : null
+  },
+
+  async createArchiveDocument(input) {
+    await wait(300)
+    if (me().tier !== 'archon') throw new Error('INSUFFICIENT CLEARANCE')
+    const d: ArchiveDocument = { ...input, id: uid(), control_no: newArchiveControlNo(), created_at: new Date().toISOString() }
+    archive.push(d)
+    log('INSERT', 'archive_documents', d.id)
+    return { id: d.id, control_no: d.control_no }
+  },
+
+  async updateArchiveDocument(id, patch) {
+    await wait(300)
+    if (me().tier !== 'archon') throw new Error('INSUFFICIENT CLEARANCE')
+    const d = archive.find((x) => x.id === id)
+    if (!d) throw new Error('NOT FOUND')
+    Object.assign(d, patch)
+    log('UPDATE', 'archive_documents', d.id)
+  },
+
+  async deleteArchiveDocument(id) {
+    await wait(300)
+    if (me().tier !== 'archon') throw new Error('INSUFFICIENT CLEARANCE')
+    if (!archive.some((x) => x.id === id)) throw new Error('NOT FOUND')
+    archive = archive.filter((x) => x.id !== id)
+    log('DELETE', 'archive_documents', id)
   },
 
   async listAudit() {
