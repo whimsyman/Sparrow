@@ -188,3 +188,15 @@ export interface NewSubjectInput {
   threat_assessment: string | null
   notes: string | null
 }
+
+export interface Notification {
+  id: number
+  kind: 'TRANSMISSION' | 'DIRECTIVE' | 'DIRECTIVE_STATUS'
+  /** Id of the related transmission or directive. */
+  ref: string | null
+  summary: string
+  created_at: string
+}
+
+/** Pushed by the backend as things happen. */
+export type LiveEvent = { type: 'notification'; notification: Notification } | { type: 'audit'; entry: AuditEntry }

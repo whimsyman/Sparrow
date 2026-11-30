@@ -3,6 +3,8 @@ import type {
   ArchiveDocumentInput,
   DocumentPage,
   DocumentQuery,
+  LiveEvent,
+  Notification,
   OrderInput,
   Revision,
   AuditEntry,
@@ -73,6 +75,11 @@ export interface DataApi {
   deleteArchiveDocument(id: string): Promise<void>
   /** Archon only. Earlier versions, newest first. */
   listRevisions(id: string): Promise<Revision[]>
+  /** Your alerts, newest first (last 30 days). */
+  listNotifications(): Promise<Notification[]>
+  clearNotifications(): Promise<void>
+  /** Live alerts (and, for Archons, audit entries) as they happen. Returns an unsubscribe function. */
+  watch(me: Operative, onEvent: (e: LiveEvent) => void): () => void
   /** Archon only. Files the order and applies its effect. */
   issueOrder(input: OrderInput): Promise<{ id: string; control_no: string }>
   listAudit(): Promise<AuditEntry[]>

@@ -23,7 +23,7 @@ export function useSubject(id: string) {
 }
 
 export function useTransmissions() {
-  return useQuery({ queryKey: ['transmissions'], queryFn: () => api.listTransmissions(), refetchInterval: 30_000 })
+  return useQuery({ queryKey: ['transmissions'], queryFn: () => api.listTransmissions(), refetchInterval: 120_000 })
 }
 
 export function useContacts() {
@@ -48,7 +48,7 @@ export function useRegistry(enabled = true) {
 }
 
 export function useAudit() {
-  return useQuery({ queryKey: ['audit'], queryFn: () => api.listAudit(), refetchInterval: 20_000 })
+  return useQuery({ queryKey: ['audit'], queryFn: () => api.listAudit(), refetchInterval: 120_000 })
 }
 
 /** Mutation that refreshes the given query keys afterwards. */

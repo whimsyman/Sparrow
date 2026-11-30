@@ -135,17 +135,23 @@ export function Transmissions() {
               <tr>
                 <th>{box === 'inbox' ? 'From' : 'To'}</th>
                 <th>Subject</th>
-                <th>Handling</th>
-                <th>Received</th>
+                <th className="hidden sm:table-cell">Handling</th>
+                <th className="hidden sm:table-cell">Received</th>
               </tr>
             </thead>
             <tbody>
               {list.map((t) => (
                 <tr key={t.id} className={box === 'inbox' ? 'cursor-pointer' : ''} onClick={() => open(t)}>
                   <td className="font-mono text-[12px]">{box === 'inbox' ? t.sender_designation : t.recipient_designation}</td>
-                  <td className={!t.read_at && box === 'inbox' ? 'text-ink font-medium' : 'text-ink-2'}>{t.subject}</td>
-                  <td>{t.burn_after_read ? <Stamp tone="alert">Burn</Stamp> : t.read_at ? <Stamp>Read</Stamp> : <Stamp tone="caution">Unread</Stamp>}</td>
-                  <td className="font-mono text-[11.5px] text-ink-3 whitespace-nowrap">{zulu(t.created_at)}</td>
+                  <td className={!t.read_at && box === 'inbox' ? 'text-ink font-medium' : 'text-ink-2'}>
+                    {t.subject}
+                    <div className="sm:hidden mt-1 flex items-center gap-2 font-mono text-[10.5px] font-normal text-ink-3">
+                      {t.burn_after_read ? <Stamp tone="alert">Burn</Stamp> : t.read_at ? null : <Stamp tone="caution">Unread</Stamp>}
+                      {zulu(t.created_at)}
+                    </div>
+                  </td>
+                  <td className="hidden sm:table-cell">{t.burn_after_read ? <Stamp tone="alert">Burn</Stamp> : t.read_at ? <Stamp>Read</Stamp> : <Stamp tone="caution">Unread</Stamp>}</td>
+                  <td className="hidden sm:table-cell font-mono text-[11.5px] text-ink-3 whitespace-nowrap">{zulu(t.created_at)}</td>
                 </tr>
               ))}
             </tbody>

@@ -227,18 +227,21 @@ export function Archive() {
           <table className="table">
             <thead>
               <tr>
-                <th>Control no.</th>
+                <th className="hidden sm:table-cell">Control no.</th>
                 <th>Title</th>
-                <th>Type</th>
-                <th>Clearance</th>
-                <th>Dated</th>
+                <th className="hidden md:table-cell">Type</th>
+                <th className="hidden sm:table-cell">Clearance</th>
+                <th className="hidden sm:table-cell">Dated</th>
               </tr>
             </thead>
             <tbody>
               {data.rows.map((d) => (
                 <tr key={d.id}>
-                  <td className="font-mono text-[12px] text-ink-2 whitespace-nowrap">{d.control_no}</td>
-                  <td className="min-w-[280px]">
+                  <td className="hidden sm:table-cell font-mono text-[12px] text-ink-2 whitespace-nowrap">{d.control_no}</td>
+                  <td className="sm:min-w-[280px]">
+                    <div className="sm:hidden font-mono text-[10.5px] tracking-[0.06em] text-ink-3 mb-1">
+                      {d.control_no} · {DOC_TYPE_LABEL[d.doc_type].toUpperCase()} · {d.min_tier.toUpperCase()}+ · {d.created_at.slice(0, 4)}
+                    </div>
                     <Link to={`/archive/${d.id}`} className="text-ink hover:underline underline-offset-4 decoration-rule-strong">
                       {d.title}
                     </Link>
@@ -246,14 +249,14 @@ export function Archive() {
                       <Snippet text={d.snippet} />
                     </div>
                   </td>
-                  <td className="whitespace-nowrap">
+                  <td className="hidden md:table-cell whitespace-nowrap">
                     <span className="font-mono text-[11px] tracking-[0.1em] uppercase text-ink-2">{DOC_TYPE_LABEL[d.doc_type]}</span>
                     {d.region ? <div className="font-mono text-[10.5px] text-ink-3 uppercase">{d.region}</div> : null}
                   </td>
-                  <td>
+                  <td className="hidden sm:table-cell">
                     <Stamp tone={tierTone(d.min_tier)}>{d.min_tier}+</Stamp>
                   </td>
-                  <td className="font-mono text-[11.5px] text-ink-3 whitespace-nowrap">
+                  <td className="hidden sm:table-cell font-mono text-[11.5px] text-ink-3 whitespace-nowrap">
                     {zulu(d.created_at, false)}
                     {d.revision > 1 ? <div>rev {d.revision}</div> : null}
                   </td>

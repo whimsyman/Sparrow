@@ -57,35 +57,42 @@ export function Directives() {
           <table className="table">
             <thead>
               <tr>
-                <th>Control no.</th>
+                <th className="hidden sm:table-cell">Control no.</th>
                 <th>Subject</th>
-                {me.tier !== 'sparrow' ? <th>Assigned</th> : null}
-                <th>Precedence</th>
+                {me.tier !== 'sparrow' ? <th className="hidden md:table-cell">Assigned</th> : null}
+                <th className="hidden sm:table-cell">Precedence</th>
                 <th>Status</th>
-                <th>Window</th>
-                <th>Issued by</th>
+                <th className="hidden lg:table-cell">Window</th>
+                <th className="hidden lg:table-cell">Issued by</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((d) => (
                 <tr key={d.id} className="cursor-pointer" onClick={() => navigate(`/directives/${d.id}`)}>
-                  <td className="font-mono text-[12px] whitespace-nowrap">
+                  <td className="hidden sm:table-cell font-mono text-[12px] whitespace-nowrap">
                     <Link to={`/directives/${d.id}`} onClick={(e) => e.stopPropagation()} className="text-ink-2 hover:text-ink">
                       {d.control_no}
                     </Link>
                   </td>
-                  <td className="font-mono tracking-[0.12em] text-ink">{d.subject_codename ?? '—'}</td>
-                  {me.tier !== 'sparrow' ? <td className="font-mono text-[12px]">{d.assignee_designation ?? <Redacted chars={4} />}</td> : null}
-                  <td>
+                  <td className="font-mono tracking-[0.12em] text-ink">
+                    {d.subject_codename ?? '—'}
+                    <div className="sm:hidden mt-1 text-[10.5px] tracking-[0.04em] text-ink-3">
+                      {d.control_no} · {d.priority}
+                      <br />
+                      closes {zulu(d.window_close, false)}
+                    </div>
+                  </td>
+                  {me.tier !== 'sparrow' ? <td className="hidden md:table-cell font-mono text-[12px]">{d.assignee_designation ?? <Redacted chars={4} />}</td> : null}
+                  <td className="hidden sm:table-cell">
                     <PriorityStamp priority={d.priority} />
                   </td>
                   <td>
                     <DirectiveStamp status={d.status} />
                   </td>
-                  <td className="font-mono text-[11.5px] text-ink-2 whitespace-nowrap">
+                  <td className="hidden lg:table-cell font-mono text-[11.5px] text-ink-2 whitespace-nowrap">
                     {zulu(d.window_open, false)} → {zulu(d.window_close, false)}
                   </td>
-                  <td className="font-mono text-[12px]">{d.issuer_designation ?? <Redacted chars={4} />}</td>
+                  <td className="hidden lg:table-cell font-mono text-[12px]">{d.issuer_designation ?? <Redacted chars={4} />}</td>
                 </tr>
               ))}
             </tbody>

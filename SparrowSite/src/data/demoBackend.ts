@@ -7,6 +7,8 @@ import type {
   Directive,
   DirectiveRow,
   DocumentHeader,
+  LiveEvent,
+  Notification,
   Operative,
   Revision,
   Subject,
@@ -17,8 +19,8 @@ import { controlPrefix, plainRedacted, redact, stripRedactions } from '../lib/do
 import type { AuthBackend, DataApi, Stage } from './api'
 import { SEED_DIRECTIVES, SEED_DOCUMENTS, SEED_OPERATIVES, SEED_SUBJECTS, SEED_TRANSMISSIONS } from './seed'
 
-export const DEMO_ACCESS_CODE = '0000-0000-0000'
-export const DEMO_CIPHER = '000000'
+import { DEMO_ACCESS_CODE, DEMO_CIPHER } from './demoConstants'
+export { DEMO_ACCESS_CODE, DEMO_CIPHER }
 /** Operatives that start without a cipher, to show enrollment. */
 const UNENROLLED = new Set(['S-19'])
 
@@ -184,7 +186,60 @@ function me(): Operative {
 
 function log(action: string, entity: string, entity_id: string | null, detail: Record<string, unknown> | null = null) {
   const actor = session ? session.designation : 'SYSTEM'
-  audit.unshift({ id: auditSeq++, actor_designation: actor, action, entity, entity_id, detail, at: new Date().toISOString() })
+  const entry = { id: auditSeq++, actor_designation: actor, action, entity, entity_id, detail, at: new Date().toISOString() }
+  audit.unshift(entry)
+  const viewer = session && operatives.find((o) => o.designation === session!.designation)
+  if (viewer?.tier === 'archon') emit({ type: 'audit', entry })
+}
+
+// ---------------------------------------------------------------------------
+// live events (stand-in for Supabase Realtime)
+// ---------------------------------------------------------------------------
+const liveListeners = new Set<(e: LiveEvent) => void>()
+const notifications: (Notification & { recipient: string })[] = []
+let notifySeq = 1
+function emit(e: LiveEvent) {
+  liveListeners.forEach((l) => l(e))
+}
+function notify(recipientId: string | null, kind: Notification['kind'], ref: string | null, summary: string) {
+  if (!recipientId || (session && opId(session.designation) === recipientId)) return
+  const n = { id: notifySeq++, kind, ref, summary: summary.slice(0, 200), created_at: new Date().toISOString(), recipient: recipientId }
+  notifications.unshift(n)
+  if (session && opId(session.designation) === recipientId) emit({ type: 'notification', notification: n })
+}
+/** Deliver to the signed-in operative (used by the simulated traffic below). */
+function notifyMe(kind: Notification['kind'], ref: string | null, summary: string) {
+  if (!session) return
+  const n = { id: notifySeq++, kind, ref, summary, created_at: new Date().toISOString(), recipient: opId(session.designation) }
+  notifications.unshift(n)
+  emit({ type: 'notification', notification: n })
+}
+
+/** Demo only: a handler checks in a little after sign-in, so live alerts can be seen. */
+let simulated = false
+function simulateTraffic() {
+  if (simulated) return
+  simulated = true
+  setTimeout(() => {
+    const m = session && operatives.find((o) => o.designation === session!.designation)
+    if (!m) return
+    const from = operatives.find((o) => o.id === m.handler_id) ?? operatives.find((o) => o.tier === 'archon' && o.id !== m.id)
+    if (!from) return
+    const t: Transmission = {
+      id: uid(),
+      sender_id: from.id,
+      recipient_id: m.id,
+      sender_designation: from.designation,
+      recipient_designation: m.designation,
+      subject: 'Check-in',
+      body: 'Relay KESTREL rotates at midnight Zulu. Confirm you have new pad sheets. Nothing else tonight.',
+      burn_after_read: true,
+      read_at: null,
+      created_at: new Date().toISOString(),
+    }
+    transmissions.push(t)
+    notifyMe('TRANSMISSION', t.id, `From ${from.designation}: ${t.subject}  [BURN]`)
+  }, 40_000)
 }
 
 function stage(): Stage {
@@ -359,8 +414,11 @@ export const demoApi: DataApi = {
       d.official_cause = cause.official_cause
       d.cause_detail = cause.cause_detail
     }
+    const old = d.status
     d.updated_at = new Date().toISOString()
     log('UPDATE', 'directives', d.id, { status })
+    const handler = operatives.find((o) => o.id === d.assigned_to)?.handler_id ?? null
+    for (const who of new Set([d.assigned_to, handler, d.issued_by])) notify(who, 'DIRECTIVE_STATUS', d.id, `Directive ${d.control_no}: ${old} → ${status}`)
   },
 
   async issueDirective(input) {
@@ -384,6 +442,8 @@ export const demoApi: DataApi = {
     }
     directives.push(d)
     log('INSERT', 'directives', d.id)
+    const handler = operatives.find((o) => o.id === d.assigned_to)?.handler_id ?? null
+    for (const who of new Set([d.assigned_to, handler])) notify(who, 'DIRECTIVE', d.id, `Directive ${d.control_no} issued · ${d.priority}`)
     return d.id
   },
 
@@ -604,6 +664,24 @@ export const demoApi: DataApi = {
     await wait()
     if (me().tier !== 'archon') return []
     return clone(revisions.get(id) ?? [])
+  },
+
+  async listNotifications() {
+    await wait()
+    const m = me()
+    return clone(notifications.filter((n) => n.recipient === m.id).map(({ recipient: _r, ...n }) => n))
+  },
+
+  async clearNotifications() {
+    await wait()
+    const m = me()
+    for (let i = notifications.length - 1; i >= 0; i--) if (notifications[i].recipient === m.id) notifications.splice(i, 1)
+  },
+
+  watch(_me, onEvent) {
+    liveListeners.add(onEvent)
+    simulateTraffic()
+    return () => liveListeners.delete(onEvent)
   },
 
   async issueOrder(input) {

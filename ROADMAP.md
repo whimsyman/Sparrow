@@ -24,8 +24,13 @@ Goal: make the site feel like a real, classified government system, with a worki
 - `supabase/scripts/frus_extract.py` turns the volumes into JSONL. `load-documents.ts --generated N | --frus file.jsonl` loads them; it upserts on control number, so it is safe to re-run.
 - More volumes: download the XML from github.com/HistoryAtState/frus, add an entry to `VOLUMES` in the extractor, re-extract, and load.
 
-## Phase 4: Polish
-- Live updates through Supabase Realtime instead of polling.
-- Load each page's code only when it's opened (code splitting).
-- A layout that works on phones.
-- Tests for the security rules, run in CI.
+## Phase 4: Polish (done)
+- **Live alerts.** Migration `20261201000000_realtime.sql` adds a `notifications` table, filled by triggers on new transmissions and on directive issues and status changes. Each operative sees only their own rows; rows hold summaries only, never message bodies. Only `notifications` and the Archon-only `audit_log` are published to Realtime. The site shows a toast, echoes the alert into the terminal, and puts an unread badge on Transmissions. The terminal has an `alerts` command. Polling dropped to every 2 minutes as a fallback.
+- **Code splitting.** Every section, the terminal engine and the demo backend load on demand. The main bundle went from 872 KB to 555 KB (162 KB gzipped), and the sign-in screen no longer loads Markdown or terminal code.
+- **Phones.** The classification banner is one line, and tables fold their secondary columns under the title on narrow screens. No page scrolls sideways at 375 px.
+- **CI.** `.github/workflows/ci.yml` runs the database tests (41 checks on PGlite) and a type-checked build on every push and pull request.
+
+## Ideas for later
+- SparrowCLI: a terminal client that uses the same backend, with sign-in by designation, access code and cipher.
+- More public volumes in the reading room. See Phase 3 for how.
+- Directive attachments: files stored in Supabase Storage under the same clearance rules.

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { LineKind, ShellSession } from './session'
-import { useShellState } from './ShellProvider'
+import { useShellState } from './useShellState'
 import { pad } from './text'
 
 const KIND: Record<LineKind, string> = {
@@ -95,7 +95,7 @@ export function ShellView({ session, autoFocus = true, className = '' }: { sessi
       }
     } else if (e.key === '`' && !value && !state.prompt) {
       e.preventDefault()
-      session.toggleDrop()
+      session.host.toggleConsole()
     }
   }
 

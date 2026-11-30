@@ -1,27 +1,48 @@
-import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAuth, useOperative } from '../auth/AuthProvider'
 import { api, auth } from '../data/backend'
-import { ALL_COMMANDS } from './commands'
-import { Editor } from './Editor'
-import { ShellSession, type ShellHost } from './session'
+import type { ShellHost, ShellSession } from './session'
+import { useShellState } from './useShellState'
 
-const Ctx = createContext<ShellSession | null>(null)
+const Editor = lazy(() => import('./Editor').then((m) => ({ default: m.Editor })))
 
-/** One shell session per granted terminal, shared by the console page and the drop-down. */
+interface ShellContext {
+  /** Null until the engine has loaded. */
+  session: ShellSession | null
+  /** Start loading the engine (idempotent). */
+  load(): void
+  dropOpen: boolean
+  setDropOpen(open: boolean): void
+  toggleDrop(): void
+}
+
+const Ctx = createContext<ShellContext | null>(null)
+
+/**
+ * One shell session per granted terminal, shared by the console page and the drop-down.
+ * The engine and its commands are a separate chunk: it loads in the background shortly
+ * after sign-in, or at once when the console is opened.
+ */
 export function ShellProvider({ children }: { children: React.ReactNode }) {
   const me = useOperative()
   const { lock, seal } = useAuth()
   const qc = useQueryClient()
   const navigate = useNavigate()
   const { pathname } = useLocation()
+  const [session, setSession] = useState<ShellSession | null>(null)
+  const [dropOpen, setDropOpen] = useState(false)
+  const toggleDrop = useCallback(() => setDropOpen((v) => !v), [])
 
   // The session outlives renders; keep its view of the world current through refs.
-  const live = useRef({ me, lock, seal, navigate, pathname })
-  live.current = { me, lock, seal, navigate, pathname }
+  const live = useRef({ me, lock, seal, navigate, pathname, dropOpen, setDropOpen, toggleDrop })
+  live.current = { me, lock, seal, navigate, pathname, dropOpen, setDropOpen, toggleDrop }
 
-  const [session] = useState(() => {
+  const loading = useRef(false)
+  const load = useCallback(() => {
+    if (loading.current) return
+    loading.current = true
     const host: ShellHost = {
       get me() {
         return live.current.me
@@ -33,13 +54,22 @@ export function ShellProvider({ children }: { children: React.ReactNode }) {
       lock: () => live.current.lock(),
       seal: () => live.current.seal(),
       closeConsole() {
-        if (session.getState().dropOpen) session.setDropOpen(false)
+        if (live.current.dropOpen) live.current.setDropOpen(false)
         else if (live.current.pathname === '/console') live.current.navigate('/desk')
       },
+      toggleConsole: () => live.current.toggleDrop(),
     }
-    const session: ShellSession = new ShellSession(host, ALL_COMMANDS)
-    return session
-  })
+    void import('./engine').then(({ createSession }) => setSession(createSession(host)))
+  }, [qc])
+
+  // Prefetch when the browser is idle, so the console opens instantly.
+  useEffect(() => {
+    const t = setTimeout(load, 2500)
+    return () => clearTimeout(t)
+  }, [load])
+  useEffect(() => {
+    if (dropOpen || pathname === '/console') load()
+  }, [dropOpen, pathname, load])
 
   // ` toggles the drop-down console from anywhere except a text field.
   useEffect(() => {
@@ -49,32 +79,32 @@ export function ShellProvider({ children }: { children: React.ReactNode }) {
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
       if (live.current.pathname === '/console') return
       e.preventDefault()
-      session.toggleDrop()
+      toggleDrop()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [session])
+  }, [toggleDrop])
 
   return (
-    <Ctx.Provider value={session}>
+    <Ctx.Provider value={{ session, load, dropOpen, setDropOpen, toggleDrop }}>
       {children}
-      <EditorHost session={session} />
+      {session ? <EditorHost session={session} /> : null}
     </Ctx.Provider>
   )
 }
 
-export function useShell(): ShellSession {
+export function useShell(): ShellContext {
   const s = useContext(Ctx)
   if (!s) throw new Error('useShell outside ShellProvider')
   return s
 }
 
-export function useShellState(session: ShellSession) {
-  return useSyncExternalStore(session.subscribe, session.getState)
-}
-
 function EditorHost({ session }: { session: ShellSession }) {
   const { editor } = useShellState(session)
   if (!editor) return null
-  return <Editor key={editor.path} req={editor} onDone={(r) => session.finishEdit(r)} />
+  return (
+    <Suspense fallback={null}>
+      <Editor key={editor.path} req={editor} onDone={(r) => session.finishEdit(r)} />
+    </Suspense>
+  )
 }

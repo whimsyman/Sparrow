@@ -1,6 +1,6 @@
 import { FunctionsHttpError, type SupabaseClient } from '@supabase/supabase-js'
 import { designationToEmail } from '../lib/designation'
-import type { ArchiveDocument, DirectiveRow, Directive, DocumentHeader, Operative, Revision, TransmissionHeader } from '../lib/types'
+import type { ArchiveDocument, AuditEntry, DirectiveRow, Directive, DocumentHeader, Notification, Operative, Revision, TransmissionHeader } from '../lib/types'
 import type { AuthBackend, DataApi, Stage } from './api'
 
 const TRANSMISSION_HEADER = 'id, sender_id, recipient_id, sender_designation, recipient_designation, subject, burn_after_read, read_at, created_at'
@@ -251,6 +251,35 @@ export function createSupabaseApi(sb: SupabaseClient): DataApi {
         .order('revision', { ascending: false })
       fail(error)
       return data as Revision[]
+    },
+
+    async listNotifications() {
+      const { data, error } = await sb.from('notifications').select('id, kind, ref, summary, created_at').order('created_at', { ascending: false }).limit(100)
+      fail(error)
+      return data as Notification[]
+    },
+
+    async clearNotifications() {
+      const me = (await sb.auth.getUser()).data.user?.id
+      if (!me) return
+      const { error } = await sb.from('notifications').delete().eq('recipient_id', me)
+      fail(error)
+    },
+
+    watch(me, onEvent) {
+      // Row level security applies to Realtime: each operative receives only their own alerts,
+      // and only Archons receive audit entries.
+      const channel = sb
+        .channel(`live-${me.id}`)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `recipient_id=eq.${me.id}` }, (p) =>
+          onEvent({ type: 'notification', notification: p.new as Notification }),
+        )
+      if (me.tier === 'archon')
+        channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'audit_log' }, (p) => onEvent({ type: 'audit', entry: p.new as AuditEntry }))
+      channel.subscribe()
+      return () => {
+        void sb.removeChannel(channel)
+      }
     },
 
     async issueOrder(input) {

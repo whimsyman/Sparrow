@@ -10,6 +10,8 @@ import { ClassificationBanner } from './chrome/ClassificationBanner'
 import { ZuluClock } from './chrome/ZuluClock'
 import { ShellProvider, useShell } from '../shell/ShellProvider'
 import { DropConsole } from '../shell/DropConsole'
+import { LiveFeed } from './LiveFeed'
+import { useTransmissions } from '../data/queries'
 
 interface NavItem {
   to: string
@@ -50,9 +52,9 @@ export function Shell() {
 }
 
 function ConsoleToggle() {
-  const session = useShell()
+  const { toggleDrop } = useShell()
   return (
-    <button className="btn !px-3 !py-1.5" onClick={() => session.toggleDrop()} title="Console (press `)">
+    <button className="btn !px-3 !py-1.5" onClick={toggleDrop} title="Console (press `)">
       <SquareTerminal size={13} />
       <span className="hidden sm:inline">Shell</span>
     </button>
@@ -67,6 +69,8 @@ function Layout() {
 
   const caveat = CAVEAT[`/${pathname.split('/')[1]}`]
   const items = NAV.filter((n) => TIER_RANK[me.tier] >= TIER_RANK[n.min])
+  const tx = useTransmissions()
+  const unread = (tx.data ?? []).filter((t) => t.recipient_designation === me.designation && !t.read_at).length
 
   return (
     <div className="min-h-full flex flex-col">
@@ -118,6 +122,11 @@ function Layout() {
                 >
                   <span className="text-[10.5px] text-ink-3">{n.index}</span>
                   {n.label}
+                  {n.to === '/transmissions' && unread ? (
+                    <span className="ml-auto self-center bg-seal text-seal-ink text-[10px] leading-none px-1.5 py-[3px] tracking-normal" aria-label={`${unread} unread`}>
+                      {unread}
+                    </span>
+                  ) : null}
                 </NavLink>
               </li>
             ))}
@@ -135,6 +144,7 @@ function Layout() {
       </div>
 
       <DropConsole />
+      <LiveFeed />
 
       <div className="sticky bottom-0 z-20">
         <ClassificationBanner caveat={caveat} position="bottom" />

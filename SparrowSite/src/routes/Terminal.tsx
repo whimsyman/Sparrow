@@ -6,7 +6,7 @@ import { ClassificationBanner } from '../components/chrome/ClassificationBanner'
 import { ZuluClock } from '../components/chrome/ZuluClock'
 import { auth } from '../data/backend'
 import type { EnrollTicket } from '../data/api'
-import { DEMO_ACCESS_CODE, DEMO_CIPHER } from '../data/demoBackend'
+import { DEMO_ACCESS_CODE, DEMO_CIPHER } from '../data/demoConstants'
 import { formatAccessCode, isCompleteAccessCode, normalizeDesignation } from '../lib/designation'
 import { demoMode, uplinkConfigured } from '../lib/supabase'
 

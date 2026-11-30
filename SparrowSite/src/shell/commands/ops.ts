@@ -245,6 +245,24 @@ export const opsCommands: Command[] = [
     },
   },
   {
+    name: 'alerts',
+    aliases: ['notifications'],
+    group: 'comms',
+    summary: 'Your recent alerts (transmissions, directives)',
+    usage: 'alerts [clear]',
+    man: 'Lists alerts from the last 30 days, newest first. New alerts also appear here and as a notice on screen the moment they arrive. "alerts clear" deletes yours.',
+    async run(ctx) {
+      if (ctx.args[0] === 'clear') {
+        await ctx.task('CLEARING ALERTS', ctx.api.clearNotifications())
+        return
+      }
+      const list = await ctx.api.listNotifications()
+      if (!list.length) return ctx.out('No alerts.', 'dim')
+      ctx.out(table(list.map((n) => [zulu(n.created_at), n.kind.replace('_', ' '), n.summary]), ['DTG', 'KIND', 'SUMMARY']))
+    },
+    complete: (_c, i) => (i === 0 ? ['clear'] : []),
+  },
+  {
     name: 'contacts',
     group: 'comms',
     summary: 'Who you may transmit to',

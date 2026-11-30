@@ -110,6 +110,8 @@ export interface ShellHost {
   seal(): Promise<void>
   /** Close the drop-down, or leave the console page. */
   closeConsole(): void
+  /** Open or close the drop-down console. */
+  toggleConsole(): void
 }
 
 interface State {
@@ -118,7 +120,6 @@ interface State {
   busy: boolean
   prompt: PromptRequest | null
   editor: (EditRequest & { resolve(r: EditResult | null): void }) | null
-  dropOpen: boolean
 }
 
 const MAX_LINES = 4000
@@ -155,7 +156,7 @@ export class ShellSession {
       UPLINK: 'RELAY-7 (KESTREL)',
       CLASSIFICATION: 'ABOVE TOP SECRET // ORCON',
     }
-    this.state = { lines: [], cwd: home, busy: false, prompt: null, editor: null, dropOpen: false }
+    this.state = { lines: [], cwd: home, busy: false, prompt: null, editor: null }
     this.history = loadHistory(host.me.designation)
   }
 
@@ -175,12 +176,6 @@ export class ShellSession {
   }
   setCwd(path: string) {
     this.set({ cwd: path })
-  }
-  setDropOpen(open: boolean) {
-    this.set({ dropOpen: open })
-  }
-  toggleDrop() {
-    this.set({ dropOpen: !this.state.dropOpen })
   }
 
   print(text: string | string[] = '', kind: LineKind = 'out'): number {

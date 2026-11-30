@@ -12,6 +12,7 @@ await db.exec(`
   create schema auth; create schema extensions;
   grant usage on schema public, auth, extensions to anon, authenticated, service_role;
   create table auth.users (id uuid primary key);
+  create publication supabase_realtime;
   create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
   create function auth.uid() returns uuid language sql stable as $$ select nullif(auth.jwt() ->> 'sub', '')::uuid $$;
   grant execute on all functions in schema auth to anon, authenticated, service_role;
@@ -40,7 +41,7 @@ for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
   await db.exec(readFileSync(`${dir}/${f}`, 'utf8'))
 }
 
-const ids = { 'A-07': 'a7', 'H-01': 'b1', 'S-12': 'c2', 'S-03': 'c3' }
+const ids = { 'A-07': 'a7', 'H-01': 'b1', 'H-02': 'b2', 'S-12': 'c2', 'S-03': 'c3' }
 async function as(who, sql, params = []) {
   await db.exec(`reset role; select set_config('request.jwt.claims', '${JSON.stringify({ sub: `00000000-0000-0000-0000-0000000000${ids[who]}`, aal: 'aal2', role: 'authenticated' })}', false); set role authenticated;`)
   try {
@@ -115,6 +116,26 @@ const audit = await as('A-07', `select action, detail from public.audit_log wher
 check('access denial recorded with command', audit.length === 1 && audit[0].detail.command === 'audit --all', audit)
 await expectError('arbitrary audit actions rejected', () => as('S-12', `select public.record_access('DELETE_EVERYTHING')`), /REJECTED/)
 check('archive edits audited', (await as('A-07', `select count(*)::int n from public.audit_log where entity='archive_documents'`))[0].n >= 2)
+
+// live alerts
+await as('H-02', `select public.send_transmission('S-12', 'Window moved', 'Two days earlier.', true)`)
+let notes = await as('S-12', `select kind, summary from public.notifications`)
+check('transmission notifies recipient', notes.some((n) => n.kind === 'TRANSMISSION' && n.summary === 'From H-02: Window moved  [BURN]'), notes)
+check('notification carries no body', !notes.some((n) => n.summary.includes('Two days earlier')))
+check('sender is not notified', (await as('H-02', `select * from public.notifications where summary like '%Window moved%'`)).length === 0)
+check('others cannot see it', (await as('S-03', `select * from public.notifications where summary like '%Window moved%'`)).length === 0)
+await expectError('clients cannot forge alerts', () => as('S-12', `insert into public.notifications (recipient_id, kind, summary) values ('00000000-0000-0000-0000-0000000000c2','TRANSMISSION','fake')`), /permission denied/)
+await expectError('notify() is not callable', () => as('S-12', `select public.notify('00000000-0000-0000-0000-0000000000c3','TRANSMISSION',null,'x')`), /permission denied/)
+await db.exec(`insert into public.subjects (id, codename, full_name) values ('00000000-0000-0000-0000-00000000005b','HERON','Test Subject')`)
+const [directive] = await as('A-07', `insert into public.directives (subject_id, assigned_to, issued_by, priority) values ('00000000-0000-0000-0000-00000000005b','00000000-0000-0000-0000-0000000000c2','00000000-0000-0000-0000-0000000000a7','FLASH') returning id, control_no`)
+check('new directive notifies sparrow', (await as('S-12', `select * from public.notifications where kind='DIRECTIVE'`)).some((n) => n.summary.includes(directive.control_no)))
+check('new directive notifies current handler', (await as('H-02', `select * from public.notifications where kind='DIRECTIVE'`)).length === 1)
+await as('S-12', `update public.directives set status = 'ACKNOWLEDGED' where id = $1`, [directive.id])
+check('status change notifies issuer', (await as('A-07', `select summary from public.notifications where kind='DIRECTIVE_STATUS'`)).some((n) => n.summary.endsWith('ISSUED → ACKNOWLEDGED')))
+check('actor is not notified of own change', (await as('S-12', `select * from public.notifications where kind='DIRECTIVE_STATUS'`)).length === 0)
+check('own alerts can be cleared', (await as('S-12', `delete from public.notifications returning id`)).length >= 1 && (await as('S-12', `select * from public.notifications`)).length === 0)
+const pub = (await db.query(`select tablename from pg_publication_tables where pubname='supabase_realtime' order by 1`)).rows.map((r) => r.tablename)
+check('only safe tables are published', JSON.stringify(pub) === JSON.stringify(['audit_log', 'notifications']), pub)
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED')
 process.exit(fails ? 1 : 0)
